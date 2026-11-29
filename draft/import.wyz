@@ -1,0 +1,21 @@
+// how we import stuff
+/* honestly idk man 
+   maybe we can do `use` */
+
+
+use std.io; 
+
+// seems good enough now multiple stuff from io 
+
+use std.io.{stdder, stdout};
+
+// yesss lgtm
+
+// aliases :3
+
+use std.io.println as pln 
+
+
+fn main() {
+	io.pln("hello world");
+}

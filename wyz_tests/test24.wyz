@@ -12,7 +12,7 @@ struct Cache { items: Vec<Item>; }
 fn churn(cache: Cache!) {
     let item = Item.new(1);
     cache.items.push(item);
-    remove(cache.items, 0);
+    rm(cache.items, 0);
 }
 
 fn main() {

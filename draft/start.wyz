@@ -1,0 +1,10 @@
+// entry point file read by the wyzer compiler by default, also known as main.wyz
+// might change over time.
+
+use std.io;
+
+fn main() {
+	std.io.println("hello world");
+}
+
+
