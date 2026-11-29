@@ -9,3 +9,5 @@ Goals:
 - to be simple
 - to be good for the people with bad internet
 - to be safe from the malicious jargon out there (we can leverage signed package system)
+- portable by design
+- offline-first
