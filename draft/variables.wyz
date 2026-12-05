@@ -1,15 +1,6 @@
 // variables!
 
+var x = 9; // mutable variable (run time)
+const x = 9; // immutable variable (run time)
 
-let x = 8; // run time constant variable (also known as an immutable variable) 
-var x = 9; // mutable variable (at both compile time and run time)
-const x = 9; // compile time constant variable
-
-
-// the difference between let and const 
-
-/* you can reassign a value to a variable written with let keyword before initialization
-   but in const's case you cannot do that even before initialization , its totally forbidden. */
-
-// NOTE: the decision to keep var keyword may change later as it posseses the capability to leak memory.
-
+// `#` for comptime capabilities or `bake`? https://github.com/Wyzer-Lang/wyzer/issues/15
