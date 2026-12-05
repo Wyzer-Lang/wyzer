@@ -3,4 +3,5 @@
 var x = 9; // mutable variable (run time)
 const x = 9; // immutable variable (run time)
 
-// `#` for comptime capabilities or `bake`? https://github.com/Wyzer-Lang/wyzer/issues/15
+comptime var x = 9; // mutable variable (compile time)
+comptime const y = 98; immutable variable (compile time)
