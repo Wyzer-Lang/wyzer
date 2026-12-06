@@ -1,6 +1,6 @@
-# PACKAGE MANAGER DRAFT
+# BUD DRAFT
 
-Name is yet to be decided
+we call it bud :D
 The package manager of Wyzer is the heart of the whole language , it is basically the manager as it contains the compiler , manages the libraries , etc.
 
 
