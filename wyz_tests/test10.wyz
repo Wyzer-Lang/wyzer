@@ -9,10 +9,10 @@
 struct Config { value: Int; }
 
 fn make() -> Config {
-    let c = Config.new(1);
-    ret c;
+    var c = Config.new(1);
+    return c;
 }
 
 fn main() {
-    let config = make();
+    var config = make();
 }

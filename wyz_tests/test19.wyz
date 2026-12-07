@@ -10,11 +10,11 @@ struct Item { id: Int; }
 struct List { items: Vec<Item>; }
 
 fn first(list: &List) -> &Item {
-    ret &list.items[0];
+    return &list.items[0];
 }
 
 fn main() {
-    let list = List.new();
-    let f = first(&list);
+    var list = List.new();
+    var f = first(&list);
     use(f);
 }

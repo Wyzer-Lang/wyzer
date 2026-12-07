@@ -9,15 +9,15 @@
 struct Item { id: Int; }
 
 fn pick_first(a: &Item, b: &Item) -> &Item {
-    ret a;
+    return a;
 }
 
 fn main() {
-    let x = Item.new(1);
-    let r = pick_first(&x, &x);
+    var x = Item.new(1);
+    var r = pick_first(&x, &x);
     {
-        let y = Item.new(2);
-        let s = pick_first(&x, &y);
+        var y = Item.new(2);
+        var s = pick_first(&x, &y);
         use(s);
     }
     use(r);

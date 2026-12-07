@@ -15,6 +15,6 @@ struct App {
 }
 
 fn inspect(app: &App) {
-    let b = &app.logger.buffer;
+    var b = &app.logger.buffer;
     use(b);
 }

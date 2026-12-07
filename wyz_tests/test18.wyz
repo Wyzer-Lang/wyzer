@@ -5,6 +5,6 @@
 fn append(dst: Vec!, src: &Vec) { }
 
 fn main() {
-    let v = Vec.new();
+    var v = Vec.new();
     append(v, &v);   // ERROR(alias-conflict)
 }

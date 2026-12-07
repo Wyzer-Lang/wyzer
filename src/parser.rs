@@ -31,6 +31,20 @@ impl<'a> Parser<'a> {
         self.cur().kind == k
     }
 
+    fn peek_kind(&self, off: usize) -> Tok {
+        self.toks.get(self.pos + off).map(|t| t.kind).unwrap_or(Tok::End)
+    }
+
+    fn at_use_kw(&self) -> bool {
+        self.at(Tok::Ident) && self.cur().text == "use"
+    }
+
+    fn at_var_start(&self) -> bool {
+        self.at(Tok::KwVar)
+            || self.at(Tok::KwConst)
+            || self.at(Tok::KwComptime)
+    }
+
     fn here(&self) -> Pos {
         Pos { line: self.cur().line, col: self.cur().col }
     }
@@ -72,15 +86,80 @@ impl<'a> Parser<'a> {
     fn program(&mut self) -> R<Program> {
         let mut items = Vec::new();
         while !self.at(Tok::End) {
-            if self.at(Tok::KwStruct) {
+            if self.at_use_kw() {
+                items.push(Item::Use(self.use_decl()?));
+            } else if self.at_var_start() {
+                items.push(Item::Var(self.var_decl()?));
+            } else if self.at(Tok::KwStruct) {
                 items.push(Item::Struct(self.struct_decl()?));
             } else if self.at(Tok::KwFn) {
                 items.push(Item::Fn(self.fn_decl()?));
             } else {
-                return self.fail("expected 'struct' or 'fn'");
+                return self.fail("expected 'use', 'var', 'const', 'struct', or 'fn'");
             }
         }
         Ok(Program { items })
+    }
+
+    // use a.b.c;
+    // use a.b.c as d;
+    // use a.b.{c, d as e};
+    fn use_decl(&mut self) -> R<UseDecl> {
+        let pos = self.here();
+        self.next(); // 'use'
+        let mut path = Vec::new();
+        path.push(self.expect(Tok::Ident, "a module path")?.text);
+        while self.accept(Tok::Dot) {
+            if self.accept(Tok::LBrace) {
+                let mut items = Vec::new();
+                while !self.at(Tok::RBrace) {
+                    if self.at(Tok::End) {
+                        return self.fail("expected '}'");
+                    }
+                    let ipos = self.here();
+                    let name = self.expect(Tok::Ident, "an import name")?.text;
+                    let alias = if self.accept(Tok::KwAs) {
+                        Some(self.expect(Tok::Ident, "an alias name")?.text)
+                    } else {
+                        None
+                    };
+                    items.push(UseItem { name, alias, pos: ipos });
+                    if !self.accept(Tok::Comma) {
+                        break;
+                    }
+                }
+                self.expect(Tok::RBrace, "'}'")?;
+                self.expect(Tok::Semi, "';'")?;
+                return Ok(UseDecl { path, kind: UseKind::Group(items), pos });
+            }
+            path.push(self.expect(Tok::Ident, "a path segment")?.text);
+        }
+        let alias = if self.accept(Tok::KwAs) {
+            Some(self.expect(Tok::Ident, "an alias name")?.text)
+        } else {
+            None
+        };
+        self.expect(Tok::Semi, "';'")?;
+        Ok(UseDecl { path, kind: UseKind::Simple { alias }, pos })
+    }
+
+    // [comptime] (var | const) name [: Type] = expr;
+    fn var_decl(&mut self) -> R<VarDecl> {
+        let pos = self.here();
+        let comptime = self.accept(Tok::KwComptime);
+        let kind = if self.accept(Tok::KwVar) {
+            VarKind::Var
+        } else if self.accept(Tok::KwConst) {
+            VarKind::Const
+        } else {
+            return self.fail("expected 'var' or 'const'");
+        };
+        let name = self.expect(Tok::Ident, "a variable name")?.text;
+        let ty = if self.accept(Tok::Colon) { Some(self.ty()?) } else { None };
+        self.expect(Tok::Eq, "'='")?;
+        let value = self.expr()?;
+        self.expect(Tok::Semi, "';'")?;
+        Ok(VarDecl { kind, comptime, name, ty, value, pos })
     }
 
     // struct Name { field: Type; ... }
@@ -161,13 +240,8 @@ impl<'a> Parser<'a> {
 
     fn statement(&mut self) -> R<Stmt> {
         let pos = self.here();
-        if self.at(Tok::KwLet) {
-            self.next();
-            let name = self.expect(Tok::Ident, "a variable name")?.text;
-            self.expect(Tok::Eq, "'='")?;
-            let value = self.expr()?;
-            self.expect(Tok::Semi, "';'")?;
-            return Ok(Stmt::Let { name, value, pos });
+        if self.at_var_start() {
+            return Ok(Stmt::Var(self.var_decl()?));
         }
         if self.at(Tok::KwReturn) {
             self.next();

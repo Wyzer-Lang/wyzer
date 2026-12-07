@@ -14,8 +14,8 @@ struct Node {
 }
 
 fn main() {
-    let a = Node.new(1, None, None);
-    let b = Node.new(2, None, None);
+    var a = Node.new(1, None, None);
+    var b = Node.new(2, None, None);
     a.next = Some(b);
     b.prev = Some(a);
 }

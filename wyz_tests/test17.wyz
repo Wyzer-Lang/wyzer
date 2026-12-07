@@ -8,6 +8,6 @@
 fn swap(a: Int!, b: Int!) { }
 
 fn main() {
-    let x = Int.new(1);
+    var x = Int.new(1);
     swap(x, x);
 }

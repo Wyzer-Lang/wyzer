@@ -1,0 +1,12 @@
+// test: use import syntax (simple, grouped, aliased)
+// expect: accept
+
+use std.io;
+use std.io.{stderr, stdout};
+use std.io.println as pln;
+use std.fs.{read, write as wr};
+
+fn main() {
+    io.pln("hello world");
+    use(io);
+}

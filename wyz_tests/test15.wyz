@@ -18,7 +18,7 @@ fn connect(a: Node!, b: ~Node) {
 }
 
 fn main() {
-    let g = Graph.new();
+    var g = Graph.new();
     g.nodes.push(Node.new(1));
     g.nodes.push(Node.new(2));
     connect(g.nodes[0], g.nodes[1]);

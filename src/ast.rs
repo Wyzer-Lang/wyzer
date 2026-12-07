@@ -16,8 +16,46 @@ pub struct Program {
 
 #[derive(Debug, Clone)]
 pub enum Item {
+    Use(UseDecl),
+    Var(VarDecl),
     Struct(StructDecl),
     Fn(FnDecl),
+}
+
+#[derive(Debug, Clone)]
+pub struct UseDecl {
+    pub path: Vec<String>,
+    pub kind: UseKind,
+    pub pos: Pos,
+}
+
+#[derive(Debug, Clone)]
+pub enum UseKind {
+    Simple { alias: Option<String> },
+    Group(Vec<UseItem>),
+}
+
+#[derive(Debug, Clone)]
+pub struct UseItem {
+    pub name: String,
+    pub alias: Option<String>,
+    pub pos: Pos,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VarKind {
+    Var,
+    Const,
+}
+
+#[derive(Debug, Clone)]
+pub struct VarDecl {
+    pub kind: VarKind,
+    pub comptime: bool,
+    pub name: String,
+    pub ty: Option<Type>,
+    pub value: Expr,
+    pub pos: Pos,
 }
 
 #[derive(Debug, Clone)]
@@ -69,7 +107,7 @@ pub struct Block {
 
 #[derive(Debug, Clone)]
 pub enum Stmt {
-    Let { name: String, value: Expr, pos: Pos },
+    Var(VarDecl),
     Return { value: Option<Expr>, pos: Pos },
     Expr(Expr),
     Block(Block),
@@ -103,10 +141,42 @@ pub fn dump(p: &Program) {
     out(0, "Program".to_string());
     for item in &p.items {
         match item {
+            Item::Use(u) => dump_use(u, 1),
+            Item::Var(v) => dump_var(v, 1),
             Item::Struct(s) => dump_struct(s, 1),
             Item::Fn(f) => dump_fn(f, 1),
         }
     }
+}
+
+fn dump_use(u: &UseDecl, d: usize) {
+    let prefix = u.path.join(".");
+    match &u.kind {
+        UseKind::Simple { alias: Some(a) } => out(d, format!("Use  {} as {}", prefix, a)),
+        UseKind::Simple { alias: None } => out(d, format!("Use  {}", prefix)),
+        UseKind::Group(items) => {
+            out(d, format!("Use  {}.{{...}}", prefix));
+            for item in items {
+                match &item.alias {
+                    Some(a) => out(d + 1, format!("{} as {}", item.name, a)),
+                    None => out(d + 1, item.name.clone()),
+                }
+            }
+        }
+    }
+}
+
+fn dump_var(v: &VarDecl, d: usize) {
+    let kw = match v.kind {
+        VarKind::Var => "Var",
+        VarKind::Const => "Const",
+    };
+    let ct = if v.comptime { "comptime " } else { "" };
+    out(d, format!("{}{}  {}", ct, kw, v.name));
+    if let Some(t) = &v.ty {
+        dump_type(t, d + 1);
+    }
+    dump_expr(&v.value, d + 1);
 }
 
 fn dump_type(t: &Type, d: usize) {
@@ -149,10 +219,7 @@ fn dump_block(b: &Block, d: usize) {
 
 fn dump_stmt(s: &Stmt, d: usize) {
     match s {
-        Stmt::Let { name, value, .. } => {
-            out(d, format!("Let  {}", name));
-            dump_expr(value, d + 1);
-        }
+        Stmt::Var(v) => dump_var(v, d),
         Stmt::Return { value, .. } => {
             out(d, "Return".to_string());
             if let Some(v) = value {

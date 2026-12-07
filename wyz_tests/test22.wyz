@@ -9,7 +9,7 @@ struct Config { limit: Int; }
 fn worker(c: &Config) { use(c.limit); }
 
 fn main() {
-    let config = Config.new(5);
+    var config = Config.new(5);
     spawn(worker, &config);
     spawn(worker, &config);
     join_all();

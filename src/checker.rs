@@ -68,13 +68,21 @@ pub fn check(program: &Program) -> Report {
         }
     }
     for item in &program.items {
-        if let Item::Fn(f) = item {
-            for p in &f.params {
-                check_type_known(&p.ty, &structs, &mut report);
+        match item {
+            Item::Fn(f) => {
+                for p in &f.params {
+                    check_type_known(&p.ty, &structs, &mut report);
+                }
+                if let Some(r) = &f.ret {
+                    check_type_known(r, &structs, &mut report);
+                }
             }
-            if let Some(r) = &f.ret {
-                check_type_known(r, &structs, &mut report);
+            Item::Var(v) => {
+                if let Some(t) = &v.ty {
+                    check_type_known(t, &structs, &mut report);
+                }
             }
+            Item::Struct(_) | Item::Use(_) => {}
         }
     }
 

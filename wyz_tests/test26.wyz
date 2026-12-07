@@ -1,0 +1,16 @@
+// test: line, doc, and multi-line block comments
+// expect: accept
+
+/// Doc comment on struct
+struct Point {
+    x: Int; /* inline block comment */
+    y: Int;
+}
+
+/* multi-line
+   block comment
+   before main */
+fn main() {
+    var p = Point.new(1, 2);
+    return;
+}

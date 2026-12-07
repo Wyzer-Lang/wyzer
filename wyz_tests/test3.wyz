@@ -11,8 +11,8 @@
 struct Node { other: ~Node; }
 
 fn main() {
-    let x = Node.new();
-    let y = Node.new();
+    var x = Node.new();
+    var y = Node.new();
     x.other = y;
     y.other = x;
 }

@@ -5,6 +5,6 @@
 struct Config { value: Int; }
 
 fn make_ref() -> &Config {
-    let c = Config.new(1);
-    ret &c;   // ERROR(dangling-ref)
+    var c = Config.new(1);
+    return &c;   // ERROR(dangling-ref)
 }

@@ -26,16 +26,21 @@ pub fn check_bodies(
     structs: &BTreeMap<String, &StructDecl>,
 ) -> (Vec<Diag>, Vec<(String, String)>) {
     let mut fns: BTreeMap<String, &FnDecl> = BTreeMap::new();
+    let mut globals: Vec<&VarDecl> = Vec::new();
     for item in &program.items {
-        if let Item::Fn(f) = item {
-            fns.insert(f.name.clone(), f);
+        match item {
+            Item::Fn(f) => {
+                fns.insert(f.name.clone(), f);
+            }
+            Item::Var(v) => globals.push(v),
+            Item::Struct(_) | Item::Use(_) => {}
         }
     }
     let mut out: Vec<Diag> = Vec::new();
     let mut places: Vec<(String, String)> = Vec::new();
     for item in &program.items {
         if let Item::Fn(f) = item {
-            let (diags, ps) = check_fn(f, structs, &fns);
+            let (diags, ps) = check_fn(f, structs, &fns, &globals);
             out.extend(diags);
             places.extend(ps);
         }
@@ -49,16 +54,23 @@ pub fn check_fn(
     f: &FnDecl,
     structs: &BTreeMap<String, &StructDecl>,
     fns: &BTreeMap<String, &FnDecl>,
+    globals: &[&VarDecl],
 ) -> (Vec<Diag>, Vec<(String, String)>) {
     let mut out: Vec<Diag> = Vec::new();
-    // Seed the env with parameters.
+    // Seed the env with globals and parameters.
     let mut env: Env = BTreeMap::new();
+    for g in globals {
+        let mut info = VarInfo::owned(g.pos, g.ty.as_ref().map(|t| t.name.clone()));
+        info.is_const = g.kind == VarKind::Const;
+        env.insert(g.name.clone(), info);
+    }
     for p in &f.params {
         env.insert(p.name.clone(), VarInfo {
             origins: BTreeSet::new(),
             mutated_after_ref: false,
             is_ref: p.ty.is_ref,
             is_shared: p.ty.shared,
+            is_const: false,
             ty_name: Some(p.ty.name.clone()),
             pos: p.pos,
             depth: 0,
@@ -106,6 +118,8 @@ struct VarInfo {
     is_ref: bool,
     /// Is this a shared (~) value?
     is_shared: bool,
+    /// Is this variable immutable (const)?
+    is_const: bool,
     /// Best effort inferred struct type name (for field-type lookup).
     ty_name: Option<String>,
     pos: Pos,
@@ -120,6 +134,7 @@ impl VarInfo {
             mutated_after_ref: false,
             is_ref: false,
             is_shared: false,
+            is_const: false,
             ty_name,
             pos,
             depth: 0,
@@ -131,6 +146,7 @@ impl VarInfo {
             mutated_after_ref: false,
             is_ref: true,
             is_shared: false,
+            is_const: false,
             ty_name: None,
             pos,
             depth: 0,
@@ -149,17 +165,19 @@ impl<'a> Cx<'a> {
 
     fn stmt(&mut self, s: &Stmt, env: &mut Env) {
         match s {
-            Stmt::Let { name, value, pos } => {
-                let info = self.eval_expr(value, env);
+            Stmt::Var(v) => {
+                let info = self.eval_expr(&v.value, env);
+                let explicit_ty = v.ty.as_ref().map(|t| t.name.clone());
                 let mut var_info = match info {
-                    ExprInfo::Ref { origins } => VarInfo::reference(origins, *pos),
-                    ExprInfo::Owned { ty_name } => VarInfo::owned(*pos, ty_name),
-                    ExprInfo::Unknown => VarInfo::owned(*pos, None),
+                    ExprInfo::Ref { origins } => VarInfo::reference(origins, v.pos),
+                    ExprInfo::Owned { ty_name } => VarInfo::owned(v.pos, explicit_ty.or(ty_name)),
+                    ExprInfo::Unknown => VarInfo::owned(v.pos, explicit_ty),
                 };
+                var_info.is_const = v.kind == VarKind::Const;
                 var_info.depth = self.scope.len();
                 let owner = self.scope.last().cloned().unwrap_or_default();
-                self.places.push((name.clone(), owner));
-                env.insert(name.clone(), var_info);
+                self.places.push((v.name.clone(), owner));
+                env.insert(v.name.clone(), var_info);
             }
             Stmt::Return { value, pos } => {
                 self.check_return(value.as_ref(), *pos, env);
@@ -242,6 +260,18 @@ impl<'a> Cx<'a> {
     }
 
     fn check_assignment(&mut self, target: &Expr, value: &Expr, pos: Pos, env: &mut Env) {
+        if let Some(target_root) = expr_root_name(target) {
+            if let Some(info) = env.get(&target_root) {
+                if info.is_const {
+                    self.err(
+                        pos,
+                        "immutable-assign",
+                        format!("cannot assign to immutable variable '{}'", target_root),
+                    );
+                }
+            }
+        }
+
         // shared-write: writing through a ~T field.
         if self.is_write_through_shared(target, env) {
             self.err(pos, "shared-write", "cannot write through a shared (~) value".to_string());
