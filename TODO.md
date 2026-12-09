@@ -1,1 +1,8 @@
 - having a good way to deal with interior pointers
+- syntax:
+  - control flow
+  - std lib
+  - types
+  - we need a hello world too!
+- ecosystem:
+    - basic package manager
