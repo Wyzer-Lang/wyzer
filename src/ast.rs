@@ -110,6 +110,7 @@ pub enum Stmt {
     Var(VarDecl),
     Return { value: Option<Expr>, pos: Pos },
     Expr(Expr),
+    Tail(Expr),
     Block(Block),
 }
 
@@ -228,6 +229,10 @@ fn dump_stmt(s: &Stmt, d: usize) {
         }
         Stmt::Expr(e) => {
             out(d, "ExprStmt".to_string());
+            dump_expr(e, d + 1);
+        }
+        Stmt::Tail(e) => {
+            out(d, "TailExpr".to_string());
             dump_expr(e, d + 1);
         }
         Stmt::Block(b) => dump_block(b, d),

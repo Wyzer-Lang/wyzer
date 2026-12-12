@@ -1,0 +1,12 @@
+// test: a destructor cannot read through a ~ field
+// status: settled
+// expect: reject
+
+struct Node {
+    value: Int;
+    next: Option<~Node>;
+}
+
+fn drop(self: Node!) {
+    use(self.next);   // ERROR(shared-drop-read)
+}

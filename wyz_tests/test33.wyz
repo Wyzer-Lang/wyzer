@@ -1,0 +1,17 @@
+// test: a result into a list's contents dies when the list is mutated
+// status: settled
+// expect: reject
+
+struct Item { id: Int; }
+struct List { items: Vec<Item>; }
+
+fn first(list: &List) -> &Item {
+    return &list.items[0];
+}
+
+fn main() {
+    var list = List.new();
+    var f = first(&list);
+    list.items.push(Item.new(2));
+    use(f);   // ERROR(stale-ref)
+}

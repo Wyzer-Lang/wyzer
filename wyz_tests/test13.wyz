@@ -1,5 +1,5 @@
-// test: doubly linked list
-// status: pending (heap structures without containment are an open problem)
+// test: two nodes linked both ways
+// status: settled
 // expect: accept
 // place: a -> frame(main)
 // place: b -> frame(main)

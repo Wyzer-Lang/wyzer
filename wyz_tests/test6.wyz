@@ -1,5 +1,5 @@
 // test: tree with parent pointers
-// status: pending (depends on: nodes-never-move)
+// status: settled
 // expect: accept
 //
 // A parent contains its children, so a child can safely point at its parent.
@@ -10,7 +10,7 @@
 struct Node {
     id: Int;
     parent: Option<&Node>;
-    children: Vec<Node>;
+    children: Stable<Node>;
 }
 
 fn add_child(parent: Node!, id: Int) {

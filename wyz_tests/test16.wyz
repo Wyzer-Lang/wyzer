@@ -1,5 +1,5 @@
 // test: a struct whose field points into another field of itself
-// status: pending
+// status: settled
 // expect: accept
 // place: buffer -> Cursor
 //

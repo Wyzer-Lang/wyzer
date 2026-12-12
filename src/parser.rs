@@ -245,16 +245,26 @@ impl<'a> Parser<'a> {
         }
         if self.at(Tok::KwReturn) {
             self.next();
-            let value = if self.at(Tok::Semi) { None } else { Some(self.expr()?) };
-            self.expect(Tok::Semi, "';'")?;
+            let value = if self.at(Tok::Semi) || self.at(Tok::RBrace) {
+                None
+            } else {
+                Some(self.expr()?)
+            };
+            if !self.at(Tok::RBrace) {
+                self.expect(Tok::Semi, "';'")?;
+            }
             return Ok(Stmt::Return { value, pos });
         }
         if self.at(Tok::LBrace) {
             return Ok(Stmt::Block(self.block()?));
         }
         let e = self.expr()?;
-        self.expect(Tok::Semi, "';'")?;
-        Ok(Stmt::Expr(e))
+        if self.at(Tok::RBrace) {
+            Ok(Stmt::Tail(e))
+        } else {
+            self.expect(Tok::Semi, "';'")?;
+            Ok(Stmt::Expr(e))
+        }
     }
 
     fn expr(&mut self) -> R<Expr> {

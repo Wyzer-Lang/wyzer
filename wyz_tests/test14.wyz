@@ -1,5 +1,5 @@
 // test: graph with edges added at run time
-// status: pending (depends on: nodes-never-move)
+// status: settled
 // expect: accept
 //
 // Edges are shared between nodes, so they are ~. Graph owns the nodes.
@@ -11,7 +11,7 @@ struct Node {
 }
 
 struct Graph {
-    nodes: Vec<Node>;
+    nodes: Stable<Node>;
 }
 
 fn connect(a: Node!, b: ~Node) {

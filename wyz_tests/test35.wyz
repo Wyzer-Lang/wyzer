@@ -1,0 +1,19 @@
+// test: Stable<Item> churn where Item is never referenced (holes can be reused)
+// status: settled
+// expect: accept
+
+struct Item { id: Int; }
+struct Cache { items: Stable<Item>; }
+
+fn churn(cache: Cache!) {
+    var item = Item.new(1);
+    cache.items.push(item);
+    rm(cache.items, 0);
+}
+
+fn main() {
+    var cache = Cache.new();
+    churn(cache);
+    churn(cache);
+    churn(cache);
+}

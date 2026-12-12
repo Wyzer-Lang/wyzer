@@ -1,5 +1,5 @@
 // test: returning a reference into a parameter
-// status: pending (function boundaries are open)
+// status: settled
 // expect: accept
 // place: result -> region of parameter list
 //

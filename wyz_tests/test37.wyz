@@ -1,0 +1,14 @@
+// test: distinct constant indices are allowed in mutable calls; same or unknown indices conflict
+// status: settled
+// expect: reject
+
+fn swap(a: Int!, b: Int!) { }
+
+fn main() {
+    var v = Vec.new();
+    var i = 0;
+    var j = 1;
+    swap(v[0], v[1]);
+    swap(v[0], v[0]);   // ERROR(alias-conflict)
+    swap(v[i], v[j]);   // ERROR(alias-conflict)
+}

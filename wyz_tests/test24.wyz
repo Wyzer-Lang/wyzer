@@ -1,5 +1,5 @@
 // test: values removed from a long-lived owner
-// status: pending (space growth is an open problem)
+// status: settled
 // expect: accept
 // note: space-growth
 //

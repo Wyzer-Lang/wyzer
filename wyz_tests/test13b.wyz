@@ -1,0 +1,20 @@
+// test: value stored into a parameter is allocated in that parameter's region
+// status: pending (summary does not yet track values escaping into parameters)
+// expect: accept
+// place: n -> frame(main)
+
+struct Node {
+    value: Int;
+    next: Option<~Node>;
+    prev: Option<~Node>;
+}
+
+fn push_back(tail: Node!, v: Int) {
+    var n = Node.new(v, None, Some(tail));
+    tail.next = Some(n);
+}
+
+fn main() {
+    var head = Node.new(1, None, None);
+    push_back(head, 2);
+}

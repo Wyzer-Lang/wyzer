@@ -1,5 +1,5 @@
 // test: removing a node that another node points at
-// status: pending (what removal does to a ~ value is undecided)
+// status: settled
 // expect: reject
 //
 // The edge still points at a node that has been removed.
@@ -10,7 +10,7 @@ struct Node {
 }
 
 struct Graph {
-    nodes: Vec<Node>;
+    nodes: Stable<Node>;
 }
 
 fn connect(a: Node!, b: ~Node) {
