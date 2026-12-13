@@ -205,9 +205,9 @@ struct Cx<'a> {
     scope: Vec<String>,
     /// (local name, owner) for every local declared so far.
     places: Vec<(String, String)>,
-    /// Roots that had an element removed (e.g. remove(g.nodes, 1)).
+    /// roots that had an element removed
     removed_roots: BTreeSet<String>,
-    /// Locals that have a live self/internal reference (e.g. parent pointer into root).
+    /// locals with a live internal reference
     borrowed_roots: BTreeSet<String>,
 }
 
@@ -775,7 +775,7 @@ impl<'a> Cx<'a> {
                     false
                 };
                 if is_ref {
-                    // The result should point at the arguments selected by the callee's summary
+                    // result points at the args picked by the callee summary
                     let mut origins: BTreeSet<String> = BTreeSet::new();
                     let summary_indices: Option<&ParamSet> = match &callee.kind {
                         ExprKind::Name(n) => self.sums.get(n),
@@ -861,8 +861,7 @@ impl<'a> Cx<'a> {
             self.eval_expr(arg, env);
         }
 
-        // Check for moving a variable that currently has live references,
-        // and for two mutable (!) parameters aliasing the same variable/element.
+        // check for moving a borrowed var or aliasing two ! args
         if let ExprKind::Name(fn_name) = &callee.kind {
             if let Some(f) = self.fns.get(fn_name) {
                 let mut mut_args: Vec<(String, Option<String>)> = Vec::new();
@@ -916,7 +915,7 @@ impl<'a> Cx<'a> {
         }
 
         // Mutating method calls mark the receiver as mutated.
-        // Growth (push/insert) on Stable<T> does not invalidate references.
+        // push/insert on Stable<T> keeps refs valid
         if let ExprKind::Member(obj, method) = &callee.kind {
             if method == "push" {
                 if let Some(first_arg) = args.first() {

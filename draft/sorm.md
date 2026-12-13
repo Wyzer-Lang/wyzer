@@ -4,6 +4,22 @@ Wyzer utilises a Static Ownership Resolution Model to identify where data is sto
 
 ---
 
+## How SORM works
+
+Typically memory is either managed by hand (potentially leading to use after free and memory leaks) or is tracked by a garbage collector or reference counter (incuring extra memory costs and causing arbitrary halts during execution), Wyzer provides an alternative compile time region based memory control using SORM where each function and structure (owner) defines its own region and all values are stored within the region of whichever function/structure they are defined in. 
+
+Upon exiting a function, and when a structure is deleted, Wyzer releases all memory held in that region in one go so basically, there is no object-level free() function and no reference counting or no garbage collection process to analyse memory at runtime.
+
+As mentioned above one of the more complex aspects of region based memory systems is allowing multiple locations to refer to the same data. For example, both a Logger and Validator may access a common Config structure. To indicate that multiple locations should share data, we add a `~` modifier to the relevant field(s). At compile time, Wyzer identifies the most senior common owner of both of these locations and automatically adds the shared data to this owner’s region. Since `~T` provides a reference to (rather than a copy of) data held within a region, re-locating a structure does not cause re-location of any shared data it refers to.
+
+For groups of data (such as in `Vec`), Wyzer allows data to be organised contiguously for efficient processing (good for both iterating and cache performance). However, this can cause data to be moved. To avoid this when constructing data structures such as trees and graphs (where nodes directly reference each other), Wyzer provides `Stable`. Memory for `Stable` is allocated in blocks and once allocated, data is never moved.
+
+Prior to executing your program, the Wyzer compiler statically analyses your code to ensure that references do not extend beyond the lifetime of their associated region, shared (`~`) data is not modified using shared references and that two different data-writing locations do not reference the same data (aliasing). It also ensures that destructors do not attempt to access data from neighbours which have already been released (particularly where cycles exist). Thus, Wyzer provides memory safe, ‘managed’ style memory handling without incurring any runtime costs for memory management.
+
+
+Below are the rules of SORM.
+---
+
 ## Rules
 
 ### 1. Data ownership and sharing
@@ -47,7 +63,7 @@ Wyzer utilises a Static Ownership Resolution Model to identify where data is sto
 Wyzer provides two types of list depending on whether items can be moved around in memory:
 
 - **`Vec`**: Fast and contiguous. Items are stored consecutively in a single area of memory. When items are inserted (`push`), removed or modified Wyzer may move them to different areas of memory. As a result any `&` or `~` references to items within a `Vec` will become invalid (`stale-ref`) following a `push` or `remove` operation.
-  - **Note**: A `Vec<~Node>` (list of pointers) however can be expanded, as moving items within a `Vec` does NOT cause the `Node`s they refer to to be moved.
+   - **Note**: A `Vec<~Node>` (list of pointers) however can be expanded, as moving items within a `Vec` does NOT cause the `Node`s they refer to to be moved.
 - **`Stable`**: Items never move in memory. This means that references to items within a `Stable` continue to remain valid even as items are added (`push`ed) to the list. Use `Stable` for structures such as trees and graphs (and similar) where nodes refer to other nodes. Note that even with `Stable`, removing items causes any references to them to become invalid (`stale-ref`).
   - Freed spaces are only re-used if no part of a program ever accesses (`&` or `~`) `T`. Otherwise freed spaces remain until their owning entity is freed.
 
