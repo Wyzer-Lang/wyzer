@@ -4,6 +4,14 @@
   - std lib
   - types
   - we need a hello world too!
+  - data: sized integers, floats, Bool, Char, UTF-8 String, arrays and lists, maps and sets, tuples, structs, enums with data, Option and Result
+  - loops: while loop , for loop , etc
+  - unbounded storage (a growable list, or arbitrary-size integers)
+  - integers, booleans, arithmetic, comparison and logical operators
+  - error handling
+  - modules
+  - input/output
+    
 - ecosystem:
     - basic package manager
 
