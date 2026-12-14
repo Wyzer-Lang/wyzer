@@ -1,5 +1,5 @@
 // test: values removed from a long-lived owner
-// status: pending (space growth is an open problem)
+// status: settled
 // expect: accept
 // note: space-growth
 //
@@ -10,13 +10,13 @@ struct Item { id: Int; }
 struct Cache { items: Vec<Item>; }
 
 fn churn(cache: Cache!) {
-    let item = Item.new(1);
+    var item = Item.new(1);
     cache.items.push(item);
-    remove(cache.items, 0);
+    rm(cache.items, 0);
 }
 
 fn main() {
-    let cache = Cache.new();
+    var cache = Cache.new();
     churn(cache);
     churn(cache);
     churn(cache);

@@ -1,0 +1,17 @@
+// test: result depends only on parameter a, so it can outlive y
+// status: settled
+// expect: accept
+
+struct Item { id: Int; }
+
+fn pick_first(a: &Item, b: &Item) -> &Item { return a; }
+
+fn main() {
+    var x = Item.new(1);
+    var s = &x;
+    {
+        var y = Item.new(2);
+        s = pick_first(&x, &y);
+    }
+    use(s);
+}

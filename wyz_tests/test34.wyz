@@ -1,0 +1,20 @@
+// test: moving a parent node after a child holds a parent pointer is rejected
+// status: settled
+// expect: reject
+
+struct Node {
+    id: Int;
+    parent: Option<&Node>;
+    children: Stable<Node>;
+}
+
+fn add_child(parent: Node!, id: Int) {
+    var child = Node.new(id, Some(parent));
+    parent.children.push(child);
+}
+
+fn build() -> Node {
+    var root = Node.new(10, None);
+    add_child(root, 20);
+    return root;   // ERROR(move-while-borrowed)
+}

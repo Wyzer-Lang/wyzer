@@ -1,6 +1,6 @@
 // test: the same value passed to two parameters that may change it
-// status: pending (decision needed: may two writers alias?)
-// expect: undecided
+// status: settled
+// expect: reject
 //
 // Rust rejects this. The draft mutation rule only forbids stale references,
 // which would allow it. Decide which one SORM wants.
@@ -8,6 +8,6 @@
 fn swap(a: Int!, b: Int!) { }
 
 fn main() {
-    let x = Int.new(1);
-    swap(x, x);
+    var x = Int.new(1);
+    swap(x, x);   // ERROR(alias-conflict)
 }

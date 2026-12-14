@@ -26,16 +26,22 @@ pub fn check_bodies(
     structs: &BTreeMap<String, &StructDecl>,
 ) -> (Vec<Diag>, Vec<(String, String)>) {
     let mut fns: BTreeMap<String, &FnDecl> = BTreeMap::new();
+    let mut globals: Vec<&VarDecl> = Vec::new();
     for item in &program.items {
-        if let Item::Fn(f) = item {
-            fns.insert(f.name.clone(), f);
+        match item {
+            Item::Fn(f) => {
+                fns.insert(f.name.clone(), f);
+            }
+            Item::Var(v) => globals.push(v),
+            Item::Struct(_) | Item::Use(_) => {}
         }
     }
+    let sums = summarize(program);
     let mut out: Vec<Diag> = Vec::new();
     let mut places: Vec<(String, String)> = Vec::new();
     for item in &program.items {
         if let Item::Fn(f) = item {
-            let (diags, ps) = check_fn(f, structs, &fns);
+            let (diags, ps) = check_fn(f, structs, &fns, &globals, &sums);
             out.extend(diags);
             places.extend(ps);
         }
@@ -45,20 +51,127 @@ pub fn check_bodies(
     (out, places)
 }
 
+type ParamSet = BTreeSet<usize>;
+
+pub fn summarize(p: &Program) -> BTreeMap<String, ParamSet> {
+    let fns: Vec<&FnDecl> = p
+        .items
+        .iter()
+        .filter_map(|i| if let Item::Fn(f) = i { Some(f) } else { None })
+        .collect();
+    let mut sums: BTreeMap<String, ParamSet> =
+        fns.iter().map(|f| (f.name.clone(), ParamSet::new())).collect();
+    loop {
+        let mut changed = false;
+        for f in &fns {
+            let new = returned_params(f, &sums);
+            if new != sums[&f.name] {
+                sums.insert(f.name.clone(), new);
+                changed = true;
+            }
+        }
+        if !changed {
+            return sums;
+        }
+    }
+}
+
+fn returned_params(f: &FnDecl, sums: &BTreeMap<String, ParamSet>) -> ParamSet {
+    let mut env: BTreeMap<String, ParamSet> = BTreeMap::new();
+    for (i, p) in f.params.iter().enumerate() {
+        if p.ty.is_ref || p.ty.shared {
+            env.insert(p.name.clone(), ParamSet::from([i]));
+        }
+    }
+    let mut out = ParamSet::new();
+    walk_summary(&f.body, &mut env, sums, &mut out, true);
+    out
+}
+
+fn walk_summary(
+    b: &Block,
+    env: &mut BTreeMap<String, ParamSet>,
+    sums: &BTreeMap<String, ParamSet>,
+    out: &mut ParamSet,
+    is_fn_body: bool,
+) {
+    for s in &b.stmts {
+        match s {
+            Stmt::Var(v) => {
+                let o = param_origins(&v.value, env, sums);
+                env.insert(v.name.clone(), o);
+            }
+            Stmt::Return { value: Some(v), .. } => out.extend(param_origins(v, env, sums)),
+            Stmt::Tail(v) => {
+                if let ExprKind::Assign(l, r) = &v.kind {
+                    if let ExprKind::Name(n) = &l.kind {
+                        let o = param_origins(r, env, sums);
+                        env.entry(n.clone()).or_default().extend(o);
+                    }
+                } else if is_fn_body {
+                    out.extend(param_origins(v, env, sums));
+                }
+            }
+            Stmt::Block(inner) => walk_summary(inner, env, sums, out, false),
+            Stmt::Expr(Expr { kind: ExprKind::Assign(l, r), .. }) => {
+                if let ExprKind::Name(n) = &l.kind {
+                    let o = param_origins(r, env, sums);
+                    env.entry(n.clone()).or_default().extend(o);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn param_origins(
+    e: &Expr,
+    env: &BTreeMap<String, ParamSet>,
+    sums: &BTreeMap<String, ParamSet>,
+) -> ParamSet {
+    match &e.kind {
+        ExprKind::Name(n) => env.get(n).cloned().unwrap_or_default(),
+        ExprKind::Ref(x) | ExprKind::Member(x, _) | ExprKind::Index(x, _) => {
+            param_origins(x, env, sums)
+        }
+        ExprKind::Call(callee, args) => {
+            let ExprKind::Name(g) = &callee.kind else {
+                return ParamSet::new();
+            };
+            let Some(s) = sums.get(g) else {
+                return ParamSet::new();
+            };
+            s.iter()
+                .filter_map(|i| args.get(*i))
+                .flat_map(|a| param_origins(a, env, sums))
+                .collect()
+        }
+        _ => ParamSet::new(),
+    }
+}
+
 pub fn check_fn(
     f: &FnDecl,
     structs: &BTreeMap<String, &StructDecl>,
     fns: &BTreeMap<String, &FnDecl>,
+    globals: &[&VarDecl],
+    sums: &BTreeMap<String, ParamSet>,
 ) -> (Vec<Diag>, Vec<(String, String)>) {
     let mut out: Vec<Diag> = Vec::new();
-    // Seed the env with parameters.
+    // Seed the env with globals and parameters.
     let mut env: Env = BTreeMap::new();
+    for g in globals {
+        let mut info = VarInfo::owned(g.pos, g.ty.as_ref().map(|t| t.name.clone()));
+        info.is_const = g.kind == VarKind::Const;
+        env.insert(g.name.clone(), info);
+    }
     for p in &f.params {
         env.insert(p.name.clone(), VarInfo {
             origins: BTreeSet::new(),
             mutated_after_ref: false,
             is_ref: p.ty.is_ref,
             is_shared: p.ty.shared,
+            is_const: false,
             ty_name: Some(p.ty.name.clone()),
             pos: p.pos,
             depth: 0,
@@ -67,11 +180,14 @@ pub fn check_fn(
     let mut cx = Cx {
         structs,
         fns,
+        sums,
         fn_name: &f.name,
         fn_ret: f.ret.as_ref(),
         out: &mut out,
         scope: vec![format!("frame({})", f.name)],
         places: Vec::new(),
+        removed_roots: BTreeSet::new(),
+        borrowed_roots: BTreeSet::new(),
     };
     cx.block(&f.body, &mut env);
     let places = cx.places;
@@ -81,6 +197,7 @@ pub fn check_fn(
 struct Cx<'a> {
     structs: &'a BTreeMap<String, &'a StructDecl>,
     fns: &'a BTreeMap<String, &'a FnDecl>,
+    sums: &'a BTreeMap<String, ParamSet>,
     fn_name: &'a str,
     fn_ret: Option<&'a Type>,
     out: &'a mut Vec<Diag>,
@@ -88,6 +205,10 @@ struct Cx<'a> {
     scope: Vec<String>,
     /// (local name, owner) for every local declared so far.
     places: Vec<(String, String)>,
+    /// roots that had an element removed
+    removed_roots: BTreeSet<String>,
+    /// locals with a live internal reference
+    borrowed_roots: BTreeSet<String>,
 }
 
 impl<'a> Cx<'a> {
@@ -106,6 +227,8 @@ struct VarInfo {
     is_ref: bool,
     /// Is this a shared (~) value?
     is_shared: bool,
+    /// Is this variable immutable (const)?
+    is_const: bool,
     /// Best effort inferred struct type name (for field-type lookup).
     ty_name: Option<String>,
     pos: Pos,
@@ -120,6 +243,7 @@ impl VarInfo {
             mutated_after_ref: false,
             is_ref: false,
             is_shared: false,
+            is_const: false,
             ty_name,
             pos,
             depth: 0,
@@ -131,6 +255,7 @@ impl VarInfo {
             mutated_after_ref: false,
             is_ref: true,
             is_shared: false,
+            is_const: false,
             ty_name: None,
             pos,
             depth: 0,
@@ -149,17 +274,19 @@ impl<'a> Cx<'a> {
 
     fn stmt(&mut self, s: &Stmt, env: &mut Env) {
         match s {
-            Stmt::Let { name, value, pos } => {
-                let info = self.eval_expr(value, env);
+            Stmt::Var(v) => {
+                let info = self.eval_expr(&v.value, env);
+                let explicit_ty = v.ty.as_ref().map(|t| t.name.clone());
                 let mut var_info = match info {
-                    ExprInfo::Ref { origins } => VarInfo::reference(origins, *pos),
-                    ExprInfo::Owned { ty_name } => VarInfo::owned(*pos, ty_name),
-                    ExprInfo::Unknown => VarInfo::owned(*pos, None),
+                    ExprInfo::Ref { origins } => VarInfo::reference(origins, v.pos),
+                    ExprInfo::Owned { ty_name } => VarInfo::owned(v.pos, explicit_ty.or(ty_name)),
+                    ExprInfo::Unknown => VarInfo::owned(v.pos, explicit_ty),
                 };
+                var_info.is_const = v.kind == VarKind::Const;
                 var_info.depth = self.scope.len();
                 let owner = self.scope.last().cloned().unwrap_or_default();
-                self.places.push((name.clone(), owner));
-                env.insert(name.clone(), var_info);
+                self.places.push((v.name.clone(), owner));
+                env.insert(v.name.clone(), var_info);
             }
             Stmt::Return { value, pos } => {
                 self.check_return(value.as_ref(), *pos, env);
@@ -169,6 +296,16 @@ impl<'a> Cx<'a> {
                     self.check_assignment(target, value, e.pos, env);
                 } else {
                     self.eval_expr(e, env);
+                }
+            }
+            Stmt::Tail(e) => {
+                if let ExprKind::Assign(target, value) = &e.kind {
+                    self.check_assignment(target, value, e.pos, env);
+                } else {
+                    self.eval_expr(e, env);
+                    if self.scope.len() == 1 {
+                        self.check_return(Some(e), e.pos, env);
+                    }
                 }
             }
             Stmt::Block(b) => {
@@ -233,6 +370,13 @@ impl<'a> Cx<'a> {
             // Returning an owned local moves it out to the caller.
             if let Some(info) = env.get(n) {
                 if !info.is_ref {
+                    if self.has_live_refs(n, env) {
+                        self.err(
+                            pos,
+                            "move-while-borrowed",
+                            format!("cannot move '{}' while it has live references", n),
+                        );
+                    }
                     if let Some(p) = self.places.iter_mut().rev().find(|p| &p.0 == n) {
                         p.1 = "frame(caller)".to_string();
                     }
@@ -242,6 +386,18 @@ impl<'a> Cx<'a> {
     }
 
     fn check_assignment(&mut self, target: &Expr, value: &Expr, pos: Pos, env: &mut Env) {
+        if let Some(target_root) = expr_root_name(target) {
+            if let Some(info) = env.get(&target_root) {
+                if info.is_const {
+                    self.err(
+                        pos,
+                        "immutable-assign",
+                        format!("cannot assign to immutable variable '{}'", target_root),
+                    );
+                }
+            }
+        }
+
         // shared-write: writing through a ~T field.
         if self.is_write_through_shared(target, env) {
             self.err(pos, "shared-write", "cannot write through a shared (~) value".to_string());
@@ -367,7 +523,23 @@ impl<'a> Cx<'a> {
                     }
                 }
             }
-            ExprKind::Member(obj, _) => self.check_stale_expr(obj, pos, env),
+            ExprKind::Member(obj, field_name) => {
+                if self.member_has_ref_or_shared(obj, field_name, env) {
+                    if let Some(r) = expr_root_name(obj) {
+                        if self.removed_roots.contains(&r) {
+                            self.err(
+                                pos,
+                                "stale-ref",
+                                format!(
+                                    "reference inside '{}' may be stale: an element was removed from it",
+                                    r
+                                ),
+                            );
+                        }
+                    }
+                }
+                self.check_stale_expr(obj, pos, env);
+            }
             ExprKind::Index(obj, idx) => {
                 self.check_stale_expr(obj, pos, env);
                 self.check_stale_expr(idx, pos, env);
@@ -393,6 +565,46 @@ impl<'a> Cx<'a> {
                 info.mutated_after_ref = true;
             }
         }
+    }
+
+    fn has_live_refs(&self, name: &str, env: &Env) -> bool {
+        if self.borrowed_roots.contains(name) {
+            return true;
+        }
+        env.values().any(|info| info.is_ref && info.origins.contains(name))
+    }
+
+    fn is_stable_expr(&self, e: &Expr, env: &Env) -> bool {
+        match &e.kind {
+            ExprKind::Name(n) => env
+                .get(n)
+                .and_then(|i| i.ty_name.as_deref())
+                .map(|t| t == "Stable")
+                .unwrap_or(false),
+            ExprKind::Member(obj, field_name) => {
+                if let Some(struct_name) = self.infer_type(obj, env) {
+                    if let Some(s) = self.structs.get(&struct_name) {
+                        if let Some(f) = s.fields.iter().find(|f| &f.name == field_name) {
+                            return f.ty.name == "Stable";
+                        }
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    fn member_has_ref_or_shared(&self, obj: &Expr, field_name: &str, env: &Env) -> bool {
+        let Some(struct_name) = self.infer_type(obj, env) else { return false };
+        let Some(s) = self.structs.get(&struct_name) else { return false };
+        let Some(f) = s.fields.iter().find(|f| &f.name == field_name) else { return false };
+        type_has_ref_or_shared(&f.ty)
+    }
+
+    fn struct_has_self_ref(&self, struct_name: &str) -> bool {
+        let Some(s) = self.structs.get(struct_name) else { return false };
+        s.fields.iter().any(|f| type_refs_name(&f.ty, struct_name))
     }
 
     // Returns true if expression `e` evaluates to a shared (~T) value.
@@ -474,6 +686,22 @@ impl<'a> Cx<'a> {
                 }
                 None
             }
+            ExprKind::Index(col, _) => {
+                if let ExprKind::Member(parent_obj, field_name) = &col.kind {
+                    if let Some(parent_ty) = self.infer_type(parent_obj, env) {
+                        if let Some(s) = self.structs.get(&parent_ty) {
+                            if let Some(f) = s.fields.iter().find(|f| &f.name == field_name) {
+                                if let Some(elem_ty) = f.ty.args.first() {
+                                    if self.structs.contains_key(&elem_ty.name) {
+                                        return Some(elem_ty.name.clone());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                None
+            }
             _ => None,
         }
     }
@@ -499,7 +727,25 @@ impl<'a> Cx<'a> {
                 ExprInfo::Ref { origins }
             }
 
-            ExprKind::Member(obj, _field) => {
+            ExprKind::Member(obj, field_name) => {
+                if self.fn_name == "drop" {
+                    let is_shared_field = self
+                        .infer_type(obj, env)
+                        .and_then(|sn| self.structs.get(&sn).copied())
+                        .and_then(|s| s.fields.iter().find(|f| &f.name == field_name))
+                        .map(|f| type_has_shared(&f.ty))
+                        .unwrap_or(false);
+                    if is_shared_field || self.is_shared_expr(obj, env) {
+                        self.err(
+                            e.pos,
+                            "shared-drop-read",
+                            format!(
+                                "destructor 'drop' cannot read through shared (~) field '{}'",
+                                field_name
+                            ),
+                        );
+                    }
+                }
                 // Stale checking on the whole expression.
                 self.check_stale_on_use(e, e.pos, env);
                 let inner = self.eval_expr(obj, env);
@@ -529,25 +775,38 @@ impl<'a> Cx<'a> {
                     false
                 };
                 if is_ref {
-                    // The result points at whatever the reference arguments point at.
+                    // result points at the args picked by the callee summary
                     let mut origins: BTreeSet<String> = BTreeSet::new();
-                    for a in args {
-                        match &a.kind {
-                            ExprKind::Ref(inner) => {
-                                if let Some(r) = expr_root_name(inner) {
-                                    origins.insert(r);
-                                }
+                    let summary_indices: Option<&ParamSet> = match &callee.kind {
+                        ExprKind::Name(n) => self.sums.get(n),
+                        _ => None,
+                    };
+                    let mut collect_arg = |a: &Expr| match &a.kind {
+                        ExprKind::Ref(inner) => {
+                            if let Some(r) = expr_root_name(inner) {
+                                origins.insert(r);
                             }
-                            ExprKind::Name(n) => {
-                                if let Some(i) = env.get(n) {
-                                    if i.is_ref {
-                                        for o in &i.origins {
-                                            origins.insert(o.clone());
-                                        }
+                        }
+                        ExprKind::Name(n) => {
+                            if let Some(i) = env.get(n) {
+                                if i.is_ref {
+                                    for o in &i.origins {
+                                        origins.insert(o.clone());
                                     }
                                 }
                             }
-                            _ => {}
+                        }
+                        _ => {}
+                    };
+                    if let Some(indices) = summary_indices {
+                        for &i in indices {
+                            if let Some(a) = args.get(i) {
+                                collect_arg(a);
+                            }
+                        }
+                    } else {
+                        for a in args {
+                            collect_arg(a);
                         }
                     }
                     ExprInfo::Ref { origins }
@@ -602,12 +861,87 @@ impl<'a> Cx<'a> {
             self.eval_expr(arg, env);
         }
 
+        // check for moving a borrowed var or aliasing two ! args
+        if let ExprKind::Name(fn_name) = &callee.kind {
+            if let Some(f) = self.fns.get(fn_name) {
+                let mut mut_args: Vec<(String, Option<String>)> = Vec::new();
+                for (i, arg) in args.iter().enumerate() {
+                    if let Some(p) = f.params.get(i) {
+                        if let ExprKind::Name(n) = &arg.kind {
+                            if !p.ty.is_ref && !p.mutates && self.has_live_refs(n, env) {
+                                self.err(
+                                    arg.pos,
+                                    "move-while-borrowed",
+                                    format!("cannot move '{}' while it has live references", n),
+                                );
+                            }
+                            if p.mutates && self.struct_has_self_ref(&p.ty.name) {
+                                self.borrowed_roots.insert(n.clone());
+                            }
+                        }
+                        if p.mutates {
+                            if let Some((root, const_idx)) = mut_arg_key(arg) {
+                                let conflicts = mut_args.iter().any(|(prev_root, prev_idx)| {
+                                    prev_root == &root
+                                        && match (prev_idx, &const_idx) {
+                                            (Some(a), Some(b)) => a == b,
+                                            _ => true,
+                                        }
+                                });
+                                if conflicts {
+                                    self.err(
+                                        pos,
+                                        "alias-conflict",
+                                        format!(
+                                            "variable '{}' is passed to multiple mutable parameters in the same call",
+                                            root
+                                        ),
+                                    );
+                                }
+                                mut_args.push((root, const_idx));
+                            }
+                        }
+                    }
+                }
+            }
+            if matches!(fn_name.as_str(), "remove" | "rm") {
+                if let Some(first_arg) = args.first() {
+                    if let Some(r) = expr_root_name(first_arg) {
+                        self.mark_mutated(&r, env);
+                        self.removed_roots.insert(r);
+                    }
+                }
+            }
+        }
+
         // Mutating method calls mark the receiver as mutated.
+        // push/insert on Stable<T> keeps refs valid
         if let ExprKind::Member(obj, method) = &callee.kind {
-            let mutating = ["push", "remove", "insert", "clear", "pop"];
-            if mutating.contains(&method.as_str()) {
+            if method == "push" {
+                if let Some(first_arg) = args.first() {
+                    if let ExprKind::Name(n) = &first_arg.kind {
+                        if self.has_live_refs(n, env) {
+                            self.err(
+                                first_arg.pos,
+                                "move-while-borrowed",
+                                format!("cannot move '{}' while it has live references", n),
+                            );
+                        }
+                    }
+                }
+            }
+            let growth = ["push", "insert"];
+            let removal = ["remove", "clear", "pop"];
+            if growth.contains(&method.as_str()) {
+                if !self.is_stable_expr(obj, env) {
+                    if let Some(r) = expr_root_name(obj) {
+                        self.mark_mutated(&r, env);
+                    }
+                }
+            } else if removal.contains(&method.as_str()) {
                 if let Some(r) = expr_root_name(obj) {
                     self.mark_mutated(&r, env);
+                    self.removed_roots.insert(r);
                 }
             }
         }
@@ -632,4 +966,31 @@ fn expr_root_name(e: &Expr) -> Option<String> {
         ExprKind::Ref(inner) => expr_root_name(inner),
         _ => None,
     }
+}
+
+fn type_has_ref_or_shared(ty: &Type) -> bool {
+    ty.is_ref || ty.shared || ty.args.iter().any(type_has_ref_or_shared)
+}
+
+fn type_has_shared(ty: &Type) -> bool {
+    ty.shared || ty.args.iter().any(type_has_shared)
+}
+
+fn mut_arg_key(e: &Expr) -> Option<(String, Option<String>)> {
+    match &e.kind {
+        ExprKind::Index(obj, idx) => {
+            let root = expr_root_name(obj)?;
+            let const_idx = match &idx.kind {
+                ExprKind::Number(n) => Some(n.clone()),
+                _ => None,
+            };
+            Some((root, const_idx))
+        }
+        _ => expr_root_name(e).map(|r| (r, None)),
+    }
+}
+
+fn type_refs_name(ty: &Type, target: &str) -> bool {
+    ((ty.is_ref || ty.shared) && ty.name == target)
+        || ty.args.iter().any(|a| type_refs_name(a, target))
 }

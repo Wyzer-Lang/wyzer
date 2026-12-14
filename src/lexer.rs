@@ -7,7 +7,10 @@ pub enum Tok {
     Number,
     Str,
     KwStruct,
-    KwLet,
+    KwVar,
+    KwConst,
+    KwComptime,
+    KwAs,
     KwFn,
     KwReturn,
     Tilde,
@@ -89,6 +92,27 @@ pub fn lex(src: &str) -> Vec<Token> {
             continue;
         }
 
+        if c == '/' && lx.peek(1) == '*' {
+            let (cline, ccol) = (lx.line, lx.col);
+            lx.advance(); // '/'
+            lx.advance(); // '*'
+            while !lx.done() && !(lx.peek(0) == '*' && lx.peek(1) == '/') {
+                lx.advance();
+            }
+            if lx.done() {
+                out.push(Token {
+                    kind: Tok::Error,
+                    text: "unterminated block comment".to_string(),
+                    line: cline,
+                    col: ccol,
+                });
+            } else {
+                lx.advance(); // '*'
+                lx.advance(); // '/'
+            }
+            continue;
+        }
+
         let (line, col) = (lx.line, lx.col);
 
 
@@ -101,9 +125,12 @@ pub fn lex(src: &str) -> Vec<Token> {
             // Only these words are reserved. Vec, Option, Int, ... are ordinary names.
             let kind = match word.as_str() {
                 "struct" => Tok::KwStruct,
-                "let" => Tok::KwLet,
+                "var" => Tok::KwVar,
+                "const" => Tok::KwConst,
+                "comptime" => Tok::KwComptime,
+                "as" => Tok::KwAs,
                 "fn" => Tok::KwFn,
-                "ret" => Tok::KwReturn,
+                "return" => Tok::KwReturn,
                 _ => Tok::Ident,
             };
             out.push(Token { kind, text: word, line, col });

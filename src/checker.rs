@@ -34,7 +34,7 @@ pub struct Report {
     pub places: Vec<(String, String)>,
 }
 
-const BUILTINS: [&str; 6] = ["Int", "Float", "Bool", "Str", "Vec", "Option"];
+const BUILTINS: [&str; 7] = ["Int", "Float", "Bool", "Str", "Vec", "Stable", "Option"];
 
 type Structs<'a> = BTreeMap<String, &'a StructDecl>;
 type Graph = BTreeMap<String, BTreeSet<String>>;
@@ -68,13 +68,21 @@ pub fn check(program: &Program) -> Report {
         }
     }
     for item in &program.items {
-        if let Item::Fn(f) = item {
-            for p in &f.params {
-                check_type_known(&p.ty, &structs, &mut report);
+        match item {
+            Item::Fn(f) => {
+                for p in &f.params {
+                    check_type_known(&p.ty, &structs, &mut report);
+                }
+                if let Some(r) = &f.ret {
+                    check_type_known(r, &structs, &mut report);
+                }
             }
-            if let Some(r) = &f.ret {
-                check_type_known(r, &structs, &mut report);
+            Item::Var(v) => {
+                if let Some(t) = &v.ty {
+                    check_type_known(t, &structs, &mut report);
+                }
             }
+            Item::Struct(_) | Item::Use(_) => {}
         }
     }
 

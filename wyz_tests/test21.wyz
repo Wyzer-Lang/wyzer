@@ -5,6 +5,6 @@
 struct Config { name: Str; }
 
 fn name_of() -> &Str {
-    let c = Config.new("x");
-    ret &c.name;   // ERROR(dangling-ref)
+    var c = Config.new("x");
+    return &c.name;   // ERROR(dangling-ref)
 }

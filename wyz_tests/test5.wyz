@@ -16,11 +16,11 @@ fn validate(v: &Validator) { }
 fn log(l: &Logger) { }
 
 fn main() {
-    let config = Config.new(42);
+    var config = Config.new(42);
     {
-        let validator = Validator.new(config);
+        var validator = Validator.new(config);
         validate(validator);
     }
-    let logger = Logger.new(config);
+    var logger = Logger.new(config);
     log(logger);
 }

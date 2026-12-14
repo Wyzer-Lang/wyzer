@@ -1,0 +1,10 @@
+// test: assigning to a const variable is rejected
+// expect: reject
+
+const g = 10;
+
+fn main() {
+    const x = 9;
+    x = 10;   // ERROR(immutable-assign)
+    g = 20;   // ERROR(immutable-assign)
+}

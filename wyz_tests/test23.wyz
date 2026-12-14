@@ -7,7 +7,7 @@ struct Counter { n: Int; }
 fn bump(c: Counter!) { }
 
 fn main() {
-    let counter = Counter.new(0);
+    var counter = Counter.new(0);
     spawn(bump, counter);
     spawn(bump, counter);   // ERROR(data-race)
     join_all();
