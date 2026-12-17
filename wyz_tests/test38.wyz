@@ -1,0 +1,17 @@
+// test: std.io println, print, eprintln, eprint, and aliased imports
+// status: settled
+// expect: accept
+
+use std.io;
+use std.io.println as pln;
+use std.io.{print, eprintln, eprint};
+
+fn main() {
+    std.io.println("hello world");
+    io.println("from io.println");
+    pln("from pln alias");
+    print("inline ");
+    println("done");
+    eprintln("stderr line");
+    eprint("stderr inline\n")
+}

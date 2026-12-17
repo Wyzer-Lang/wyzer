@@ -120,15 +120,43 @@ pub struct Expr {
     pub pos: Pos,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnaryOp {
+    Neg,
+    Not,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BinOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Mod,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    And,
+    Or,
+}
+
 #[derive(Debug, Clone)]
 pub enum ExprKind {
     Name(String),
     Number(String),
+    Float(String),
+    Bool(bool),
+    Char(char),
     Str(String),
     Member(Box<Expr>, String),   // a.b
     Call(Box<Expr>, Vec<Expr>),  // f(args)
     Index(Box<Expr>, Box<Expr>), // a[i]
     Ref(Box<Expr>),              // &a
+    Unary(UnaryOp, Box<Expr>),   // -a, !a
+    Binary(BinOp, Box<Expr>, Box<Expr>),
     Assign(Box<Expr>, Box<Expr>), // a = b
 }
 
@@ -243,6 +271,9 @@ fn dump_expr(e: &Expr, d: usize) {
     match &e.kind {
         ExprKind::Name(n) => out(d, format!("Name  {}", n)),
         ExprKind::Number(n) => out(d, format!("Number  {}", n)),
+        ExprKind::Float(n) => out(d, format!("Float  {}", n)),
+        ExprKind::Bool(b) => out(d, format!("Bool  {}", b)),
+        ExprKind::Char(c) => out(d, format!("Char  {:?}", c)),
         ExprKind::Str(s) => out(d, format!("String  {}", s)),
         ExprKind::Member(obj, name) => {
             out(d, format!("Member  {}", name));
@@ -263,6 +294,15 @@ fn dump_expr(e: &Expr, d: usize) {
         ExprKind::Ref(operand) => {
             out(d, "Ref".to_string());
             dump_expr(operand, d + 1);
+        }
+        ExprKind::Unary(op, operand) => {
+            out(d, format!("Unary  {:?}", op));
+            dump_expr(operand, d + 1);
+        }
+        ExprKind::Binary(op, l, r) => {
+            out(d, format!("Binary  {:?}", op));
+            dump_expr(l, d + 1);
+            dump_expr(r, d + 1);
         }
         ExprKind::Assign(target, value) => {
             out(d, "Assign".to_string());

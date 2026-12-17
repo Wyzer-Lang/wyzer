@@ -129,6 +129,120 @@ fn next_quote_index(category: &str, pool_len: usize) -> usize {
     next_idx
 }
 
+pub struct ErrorDoc {
+    pub id: &'static str,
+    pub code: &'static str,
+    pub title: &'static str,
+    pub detail: &'static str,
+}
+
+pub const ERROR_DOCS: &[ErrorDoc] = &[
+    ErrorDoc {
+        id: "ERR0001",
+        code: "lexer",
+        title: "Lexical error",
+        detail: "The lexer encountered an invalid character or an unterminated string, char, or block comment.",
+    },
+    ErrorDoc {
+        id: "ERR0002",
+        code: "syntax",
+        title: "Syntax error",
+        detail: "The parser encountered unexpected tokens that do not match Wyzer's grammar.",
+    },
+    ErrorDoc {
+        id: "ERR0101",
+        code: "unknown-type",
+        title: "Unknown type",
+        detail: "A struct field, variable, or function signature refers to a type that is neither built-in nor declared.",
+    },
+    ErrorDoc {
+        id: "ERR0102",
+        code: "duplicate-struct",
+        title: "Duplicate struct declaration",
+        detail: "Two structs in the same program share the same name.",
+    },
+    ErrorDoc {
+        id: "ERR0103",
+        code: "infinite-size",
+        title: "Infinite-size struct",
+        detail: "A struct contains itself directly by value. Use a collection like Vec<T> or Stable<T>, or a reference (&T / ~T).",
+    },
+    ErrorDoc {
+        id: "ERR0201",
+        code: "needs-tilde",
+        title: "Shared reference requires ~",
+        detail: "A bare &T reference is only allowed when one owner contains the other. Use ~T when unrelated structs or locals share data.",
+    },
+    ErrorDoc {
+        id: "ERR0202",
+        code: "dangling-ref",
+        title: "Dangling reference",
+        detail: "A reference outlives the value it points to (for example, returning &local or assigning an inner-block reference to an outer variable).",
+    },
+    ErrorDoc {
+        id: "ERR0203",
+        code: "stale-ref",
+        title: "Stale reference",
+        detail: "A reference was used after its target was mutated, relocated by Vec growth, or removed.",
+    },
+    ErrorDoc {
+        id: "ERR0204",
+        code: "shared-write",
+        title: "Write through shared (~) handle",
+        detail: "Shared (~T) handles are read-only. Mutate the value through its owner or a unique ! parameter instead.",
+    },
+    ErrorDoc {
+        id: "ERR0205",
+        code: "alias-conflict",
+        title: "Aliasing conflict in call",
+        detail: "The same variable was passed both mutably and by &, or passed to multiple ! (mutable) parameters in the same call.",
+    },
+    ErrorDoc {
+        id: "ERR0206",
+        code: "immutable-assign",
+        title: "Cannot assign to const variable",
+        detail: "Variables declared with const or comptime const cannot be reassigned.",
+    },
+    ErrorDoc {
+        id: "ERR0207",
+        code: "move-while-borrowed",
+        title: "Cannot move value with live references",
+        detail: "A value cannot be moved by return, push, or by-value call while live references point to it.",
+    },
+    ErrorDoc {
+        id: "ERR0208",
+        code: "shared-drop-read",
+        title: "Destructor reads through ~ field",
+        detail: "A drop function cannot read through a ~ field, because in a cycle the target may already have been dropped.",
+    },
+    ErrorDoc {
+        id: "ERR0301",
+        code: "data-race",
+        title: "Concurrent data race",
+        detail: "Two threads write to or unsafely alias the same data without synchronization.",
+    },
+    ErrorDoc {
+        id: "ERR0401",
+        code: "runtime",
+        title: "Runtime error",
+        detail: "An execution error occurred at run time (such as division by zero, out-of-bounds index, or unknown function call).",
+    },
+];
+
+pub fn err_id(code: &str) -> &'static str {
+    ERROR_DOCS
+        .iter()
+        .find(|d| d.code == code)
+        .map(|d| d.id)
+        .unwrap_or("ERR0000")
+}
+
+pub fn lookup(id_or_code: &str) -> Option<&'static ErrorDoc> {
+    ERROR_DOCS
+        .iter()
+        .find(|d| d.id.eq_ignore_ascii_case(id_or_code) || d.code == id_or_code)
+}
+
 pub fn print(path: &str, issues: &[Issue]) {
     if issues.is_empty() {
         return;
@@ -142,6 +256,7 @@ pub fn print(path: &str, issues: &[Issue]) {
         eprintln!();
     }
     for i in issues {
-        eprintln!("{}:{}:{}: error[{}]: {}", path, i.line, i.col, i.code, i.msg);
+        let id = err_id(&i.code);
+        eprintln!("{}:{}:{}: error[{} ({})]: {}", path, i.line, i.col, id, i.code, i.msg);
     }
 }

@@ -544,7 +544,13 @@ impl<'a> Cx<'a> {
                 self.check_stale_expr(obj, pos, env);
                 self.check_stale_expr(idx, pos, env);
             }
-            ExprKind::Ref(inner) => self.check_stale_expr(inner, pos, env),
+            ExprKind::Ref(inner) | ExprKind::Unary(_, inner) => {
+                self.check_stale_expr(inner, pos, env);
+            }
+            ExprKind::Binary(_, l, r) => {
+                self.check_stale_expr(l, l.pos, env);
+                self.check_stale_expr(r, r.pos, env);
+            }
             ExprKind::Call(callee, args) => {
                 self.check_stale_expr(callee, pos, env);
                 for a in args {
@@ -555,7 +561,7 @@ impl<'a> Cx<'a> {
                 self.check_stale_expr(t, pos, env);
                 self.check_stale_expr(v, pos, env);
             }
-            ExprKind::Number(_) | ExprKind::Str(_) => {}
+            ExprKind::Number(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Char(_) | ExprKind::Str(_) => {}
         }
     }
 
@@ -713,8 +719,18 @@ impl<'a> Cx<'a> {
                 let ty_name = env.get(n).and_then(|i| i.ty_name.clone());
                 ExprInfo::Owned { ty_name }
             }
-            ExprKind::Number(_) => ExprInfo::Owned { ty_name: None },
-            ExprKind::Str(_) => ExprInfo::Owned { ty_name: None },
+            ExprKind::Number(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Char(_) | ExprKind::Str(_) => {
+                ExprInfo::Owned { ty_name: None }
+            }
+            ExprKind::Unary(_, inner) => {
+                self.eval_expr(inner, env);
+                ExprInfo::Owned { ty_name: None }
+            }
+            ExprKind::Binary(_, l, r) => {
+                self.eval_expr(l, env);
+                self.eval_expr(r, env);
+                ExprInfo::Owned { ty_name: None }
+            }
 
             ExprKind::Ref(inner) => {
                 // &x or &x.field produce a Ref with origins = {root of inner}.

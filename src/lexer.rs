@@ -5,7 +5,9 @@
 pub enum Tok {
     Ident,
     Number,
+    Float,
     Str,
+    Char,
     KwStruct,
     KwVar,
     KwConst,
@@ -13,9 +15,14 @@ pub enum Tok {
     KwAs,
     KwFn,
     KwReturn,
+    KwTrue,
+    KwFalse,
     Tilde,
     Amp,
+    AmpAmp,
+    PipePipe,
     Bang,
+    BangEq,
     LBrace,
     RBrace,
     LParen,
@@ -23,12 +30,20 @@ pub enum Tok {
     LBracket,
     RBracket,
     Lt,
+    LtEq,
     Gt,
+    GtEq,
     Semi,
     Colon,
     Comma,
     Dot,
     Eq,
+    EqEq,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
     Arrow,
     End,
     Error,
@@ -131,6 +146,8 @@ pub fn lex(src: &str) -> Vec<Token> {
                 "as" => Tok::KwAs,
                 "fn" => Tok::KwFn,
                 "return" => Tok::KwReturn,
+                "true" => Tok::KwTrue,
+                "false" => Tok::KwFalse,
                 _ => Tok::Ident,
             };
             out.push(Token { kind, text: word, line, col });
@@ -139,13 +156,50 @@ pub fn lex(src: &str) -> Vec<Token> {
 
         //NOTE: WE ONLY HAVE WHOLE NUMBERS FOR NOW 
 
-         if c.is_ascii_digit() {
+        if c.is_ascii_digit() {
             let mut num = String::new();
             while !lx.done() && lx.peek(0).is_ascii_digit() {
                 num.push(lx.peek(0));
                 lx.advance();
             }
-            out.push(Token { kind: Tok::Number, text: num, line, col });
+            if lx.peek(0) == '.' && lx.peek(1).is_ascii_digit() {
+                num.push('.');
+                lx.advance();
+                while !lx.done() && lx.peek(0).is_ascii_digit() {
+                    num.push(lx.peek(0));
+                    lx.advance();
+                }
+                out.push(Token { kind: Tok::Float, text: num, line, col });
+            } else {
+                out.push(Token { kind: Tok::Number, text: num, line, col });
+            }
+            continue;
+        }
+
+        if c == '\'' {
+            lx.advance(); // opening quote
+            let ch = if lx.peek(0) == '\\' {
+                lx.advance();
+                match lx.peek(0) {
+                    'n' => '\n',
+                    't' => '\t',
+                    'r' => '\r',
+                    '\\' => '\\',
+                    '\'' => '\'',
+                    other => other,
+                }
+            } else {
+                lx.peek(0)
+            };
+            if !lx.done() && lx.peek(0) != '\n' {
+                lx.advance();
+            }
+            if lx.peek(0) == '\'' {
+                lx.advance();
+                out.push(Token { kind: Tok::Char, text: ch.to_string(), line, col });
+            } else {
+                out.push(Token { kind: Tok::Error, text: "unterminated char literal".to_string(), line, col });
+            }
             continue;
         }
 
@@ -153,8 +207,24 @@ pub fn lex(src: &str) -> Vec<Token> {
             let mut text = String::new();
             lx.advance(); // opening quote
             while !lx.done() && lx.peek(0) != '"' && lx.peek(0) != '\n' {
-                text.push(lx.peek(0));
-                lx.advance();
+                if lx.peek(0) == '\\' {
+                    lx.advance();
+                    let esc = match lx.peek(0) {
+                        'n' => '\n',
+                        't' => '\t',
+                        'r' => '\r',
+                        '\\' => '\\',
+                        '"' => '"',
+                        other => other,
+                    };
+                    if !lx.done() {
+                        text.push(esc);
+                        lx.advance();
+                    }
+                } else {
+                    text.push(lx.peek(0));
+                    lx.advance();
+                }
             }
             if lx.peek(0) == '"' {
                 lx.advance(); // closing quote
@@ -166,10 +236,21 @@ pub fn lex(src: &str) -> Vec<Token> {
         }
 
         
-        if c == '-' && lx.peek(1) == '>' {
+        // Two-character symbols.
+        let two = match (c, lx.peek(1)) {
+            ('-', '>') => Some((Tok::Arrow, "->")),
+            ('=', '=') => Some((Tok::EqEq, "==")),
+            ('!', '=') => Some((Tok::BangEq, "!=")),
+            ('<', '=') => Some((Tok::LtEq, "<=")),
+            ('>', '=') => Some((Tok::GtEq, ">=")),
+            ('&', '&') => Some((Tok::AmpAmp, "&&")),
+            ('|', '|') => Some((Tok::PipePipe, "||")),
+            _ => None,
+        };
+        if let Some((kind, text)) = two {
             lx.advance();
             lx.advance();
-            out.push(Token { kind: Tok::Arrow, text: "->".to_string(), line, col });
+            out.push(Token { kind, text: text.to_string(), line, col });
             continue;
         }
 
@@ -191,6 +272,11 @@ pub fn lex(src: &str) -> Vec<Token> {
             ',' => Tok::Comma,
             '.' => Tok::Dot,
             '=' => Tok::Eq,
+            '+' => Tok::Plus,
+            '-' => Tok::Minus,
+            '*' => Tok::Star,
+            '/' => Tok::Slash,
+            '%' => Tok::Percent,
             _ => Tok::Error,
         };
         lx.advance();
