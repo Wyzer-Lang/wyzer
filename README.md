@@ -16,9 +16,7 @@ Static Ownership Resolution Model (SORM) is a memory model that is used in Wyzer
 - safe metaprogramming
 
 ## TODOS
-- [x] Get started
-- [x] Basic lexer , Parser and AST, checker and error printing
-- [ ] Expand the language
+Look into [TODO.MD](https://github.com/Wyzer-Lang/wyzer/edit/rewrite-unstable/TODO.md)
 
 
 Community: Join our Discord server: https://discord.gg/RhpPhkTrVu

@@ -1,0 +1,32 @@
+// test: sized types, booleans, chars, arithmetic, comparison, and logical operators
+// status: settled
+// expect: accept
+
+use std.io;
+
+struct Metrics {
+    count: u32;
+    ratio: f64;
+    ok: Bool;
+    tag: Char;
+}
+
+fn main() {
+    var a: i32 = 10;
+    var b: i32 = 3;
+    var sum = a + b * 2;
+    var neg = -a;
+    var pi: f64 = 3.5;
+    var scaled = pi * 2.0;
+    var ch: Char = 'W';
+    var flag: Bool = (a > b) && !(b == 0) || false;
+    var cmp = (a >= 10) && (b <= 3) && (a != b);
+
+    const x = 9;
+    x = 10;
+
+    std.io.println(x);
+
+    io.println("sum:", sum, "neg:", neg, "scaled:", scaled);
+    io.println("char:", ch, "flag:", flag, "cmp:", cmp)
+}

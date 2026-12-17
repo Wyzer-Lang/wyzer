@@ -273,7 +273,7 @@ impl<'a> Parser<'a> {
 
     // target = value
     fn assignment(&mut self) -> R<Expr> {
-        let left = self.unary()?;
+        let left = self.or_expr()?;
         if self.at(Tok::Eq) {
             let pos = self.here();
             self.next();
@@ -283,13 +283,125 @@ impl<'a> Parser<'a> {
         Ok(left)
     }
 
-    // &expr
+    fn or_expr(&mut self) -> R<Expr> {
+        let mut left = self.and_expr()?;
+        while self.at(Tok::PipePipe) {
+            let pos = self.here();
+            self.next();
+            let right = self.and_expr()?;
+            left = Expr { kind: ExprKind::Binary(BinOp::Or, Box::new(left), Box::new(right)), pos };
+        }
+        Ok(left)
+    }
+
+    fn and_expr(&mut self) -> R<Expr> {
+        let mut left = self.equality()?;
+        while self.at(Tok::AmpAmp) {
+            let pos = self.here();
+            self.next();
+            let right = self.equality()?;
+            left = Expr { kind: ExprKind::Binary(BinOp::And, Box::new(left), Box::new(right)), pos };
+        }
+        Ok(left)
+    }
+
+    fn equality(&mut self) -> R<Expr> {
+        let mut left = self.comparison()?;
+        loop {
+            let op = if self.at(Tok::EqEq) {
+                BinOp::Eq
+            } else if self.at(Tok::BangEq) {
+                BinOp::Ne
+            } else {
+                break;
+            };
+            let pos = self.here();
+            self.next();
+            let right = self.comparison()?;
+            left = Expr { kind: ExprKind::Binary(op, Box::new(left), Box::new(right)), pos };
+        }
+        Ok(left)
+    }
+
+    fn comparison(&mut self) -> R<Expr> {
+        let mut left = self.term()?;
+        loop {
+            let op = if self.at(Tok::Lt) {
+                BinOp::Lt
+            } else if self.at(Tok::LtEq) {
+                BinOp::Le
+            } else if self.at(Tok::Gt) {
+                BinOp::Gt
+            } else if self.at(Tok::GtEq) {
+                BinOp::Ge
+            } else {
+                break;
+            };
+            let pos = self.here();
+            self.next();
+            let right = self.term()?;
+            left = Expr { kind: ExprKind::Binary(op, Box::new(left), Box::new(right)), pos };
+        }
+        Ok(left)
+    }
+
+    fn term(&mut self) -> R<Expr> {
+        let mut left = self.factor()?;
+        loop {
+            let op = if self.at(Tok::Plus) {
+                BinOp::Add
+            } else if self.at(Tok::Minus) {
+                BinOp::Sub
+            } else {
+                break;
+            };
+            let pos = self.here();
+            self.next();
+            let right = self.factor()?;
+            left = Expr { kind: ExprKind::Binary(op, Box::new(left), Box::new(right)), pos };
+        }
+        Ok(left)
+    }
+
+    fn factor(&mut self) -> R<Expr> {
+        let mut left = self.unary()?;
+        loop {
+            let op = if self.at(Tok::Star) {
+                BinOp::Mul
+            } else if self.at(Tok::Slash) {
+                BinOp::Div
+            } else if self.at(Tok::Percent) {
+                BinOp::Mod
+            } else {
+                break;
+            };
+            let pos = self.here();
+            self.next();
+            let right = self.unary()?;
+            left = Expr { kind: ExprKind::Binary(op, Box::new(left), Box::new(right)), pos };
+        }
+        Ok(left)
+    }
+
+    // &expr | -expr | !expr
     fn unary(&mut self) -> R<Expr> {
         if self.at(Tok::Amp) {
             let pos = self.here();
             self.next();
             let operand = self.unary()?;
             return Ok(Expr { kind: ExprKind::Ref(Box::new(operand)), pos });
+        }
+        if self.at(Tok::Minus) {
+            let pos = self.here();
+            self.next();
+            let operand = self.unary()?;
+            return Ok(Expr { kind: ExprKind::Unary(UnaryOp::Neg, Box::new(operand)), pos });
+        }
+        if self.at(Tok::Bang) {
+            let pos = self.here();
+            self.next();
+            let operand = self.unary()?;
+            return Ok(Expr { kind: ExprKind::Unary(UnaryOp::Not, Box::new(operand)), pos });
         }
         self.postfix()
     }
@@ -334,6 +446,21 @@ impl<'a> Parser<'a> {
         }
         if self.at(Tok::Number) {
             return Ok(Expr { kind: ExprKind::Number(self.next().text), pos });
+        }
+        if self.at(Tok::Float) {
+            return Ok(Expr { kind: ExprKind::Float(self.next().text), pos });
+        }
+        if self.at(Tok::KwTrue) {
+            self.next();
+            return Ok(Expr { kind: ExprKind::Bool(true), pos });
+        }
+        if self.at(Tok::KwFalse) {
+            self.next();
+            return Ok(Expr { kind: ExprKind::Bool(false), pos });
+        }
+        if self.at(Tok::Char) {
+            let ch = self.next().text.chars().next().unwrap_or('\0');
+            return Ok(Expr { kind: ExprKind::Char(ch), pos });
         }
         if self.at(Tok::Str) {
             return Ok(Expr { kind: ExprKind::Str(self.next().text), pos });

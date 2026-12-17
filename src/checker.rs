@@ -34,7 +34,13 @@ pub struct Report {
     pub places: Vec<(String, String)>,
 }
 
-const BUILTINS: [&str; 7] = ["Int", "Float", "Bool", "Str", "Vec", "Stable", "Option"];
+const BUILTINS: [&str; 23] = [
+    "Int", "Float", "Bool", "Char", "Str",
+    "i8", "i16", "i32", "i64", "isize",
+    "u8", "u16", "u32", "u64", "usize",
+    "f32", "f64",
+    "Vec", "Stable", "Map", "Set", "Option", "Result",
+];
 
 type Structs<'a> = BTreeMap<String, &'a StructDecl>;
 type Graph = BTreeMap<String, BTreeSet<String>>;

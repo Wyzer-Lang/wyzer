@@ -3,6 +3,7 @@ CMD USAGEE:
     wyzer <file>            prints the syntax tree
     wyzer --tokens <file>   prints the tokens
     wyzer check <file>      runs the checker on one file
+    wyzer run <file>        checks and runs one file
     wyzer test [dir]        runs every .wyz test under dir (default: wyz_tests)
     Exit codes: 0 ok, 1 error in the program or a failed test, 2 bad usage.
     Set NO_QUOTES=1 to print errors without the quote.
@@ -13,6 +14,7 @@ mod ast;
 mod body;
 mod checker;
 mod diagnostics;
+mod interp;
 mod lexer;
 mod parser;
 mod runner;
@@ -69,7 +71,7 @@ fn load(path: &str) -> ast::Program {
 }
 
 fn usage() -> ! {
-    eprintln!("usage: wyzer [--tokens | check] <file.wyz> | wyzer test [dir]");
+    eprintln!("usage: wyzer [--tokens | check | run] <file.wyz> | wyzer test [dir]");
     process::exit(2);
 }
 
@@ -99,6 +101,33 @@ fn main() {
                 println!("place  {} -> {}", name, owner);
             }
             if !issues.is_empty() {
+                process::exit(1);
+            }
+        }
+        Some("run") => {
+            let path = match args.get(1) {
+                Some(p) => p,
+                None => usage(),
+            };
+            let program = load(path);
+            let report = checker::check(&program);
+            let issues: Vec<Issue> = report
+                .errors
+                .iter()
+                .map(|d| Issue { line: d.line, col: d.col, code: d.code.to_string(), msg: d.msg.clone() })
+                .collect();
+            diagnostics::print(path, &issues);
+            if !issues.is_empty() {
+                process::exit(1);
+            }
+            if let Err(err) = interp::run(&program) {
+                let issue = Issue {
+                    line: err.line,
+                    col: err.col,
+                    code: "runtime".to_string(),
+                    msg: err.msg,
+                };
+                diagnostics::print(path, &[issue]);
                 process::exit(1);
             }
         }

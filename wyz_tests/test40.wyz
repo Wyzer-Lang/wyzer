@@ -1,0 +1,15 @@
+// shenanigans
+// status: accept
+// expect: accept
+
+
+use std.io;
+
+fn main() {
+    const x = 5;
+    {
+        const x = x * 2;
+        io.println("The value of x in the inner scope is:", x);
+    }
+    io.println("The value of x is:", x);
+}

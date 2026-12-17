@@ -16,6 +16,10 @@
     - basic package manager
 
 
+### Plan for Compiler
+- test the compiler to compile to C code
+- only after that will you emit to LLVM , GraalVM , WASM etc.
+
 #### my blog
 
 > define design

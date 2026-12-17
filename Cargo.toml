@@ -3,4 +3,12 @@ name = "wyzer"
 version = "0.0.1"
 edition = "2024"
 
+[[bin]]
+name = "wyzer"
+path = "src/main.rs"
+
+[[bin]]
+name = "bud"
+path = "src/bud.rs"
+
 [dependencies]
