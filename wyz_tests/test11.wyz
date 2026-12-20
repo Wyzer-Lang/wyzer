@@ -5,9 +5,9 @@
 // App contains Logger, and Logger contains Buffer.
 // App outlives everything inside it, so no ~ is needed.
 
-struct Buffer { size: Int; }
+struct Buffer { size: i64; }
 struct Logger { buffer: Buffer; }
-struct Renderer { id: Int; }
+struct Renderer { id: i64; }
 
 struct App {
     logger: Logger;

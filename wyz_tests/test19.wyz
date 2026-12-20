@@ -6,7 +6,7 @@
 // The result lives as long as the argument it points into.
 // The question is whether the compiler can infer this without an annotation.
 
-struct Item { id: Int; }
+struct Item { id: i64; }
 struct List { items: Vec<Item>; }
 
 fn first(list: &List) -> &Item {

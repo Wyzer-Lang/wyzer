@@ -2,7 +2,7 @@
 // status: settled
 // expect: reject
 
-fn swap(a: Int!, b: Int!) { }
+fn swap(a: i64!, b: i64!) { }
 
 fn main() {
     var v = Vec.new();

@@ -6,7 +6,7 @@
 // The value moves out to the caller's region.
 // How much copying this needs is an open question.
 
-struct Config { value: Int; }
+struct Config { value: i64; }
 
 fn make() -> Config {
     var c = Config.new(1);

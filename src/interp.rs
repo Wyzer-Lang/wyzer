@@ -21,7 +21,7 @@ type R<T> = Result<T, RuntimeError>;
 #[derive(Clone)]
 pub enum Val {
     Unit,
-    Int(i64),
+    Int(i128),
     Float(f64),
     Bool(bool),
     Char(char),
@@ -227,7 +227,7 @@ impl<'a> Interp<'a> {
     fn eval_expr(&mut self, e: &Expr, env: &mut BTreeMap<String, Val>) -> R<Val> {
         match &e.kind {
             ExprKind::Number(n) => n
-                .parse::<i64>()
+                .parse::<i128>()
                 .map(Val::Int)
                 .map_err(|_| rerr(e.pos, format!("invalid integer '{}'", n))),
             ExprKind::Float(n) => n
@@ -391,7 +391,7 @@ impl<'a> Interp<'a> {
                     if type_name == "Vec" || type_name == "Stable" {
                         return Ok(Val::List(Rc::new(RefCell::new(Vec::new()))));
                     }
-                    if type_name == "Int" {
+                    if is_int_type(type_name) {
                         return Ok(arg_vals.into_iter().next().unwrap_or(Val::Int(0)));
                     }
                     if let Some(s) = self.structs.get(type_name).copied() {
@@ -481,17 +481,25 @@ impl<'a> Interp<'a> {
     }
 }
 
+fn is_int_type(name: &str) -> bool {
+    matches!(
+        name,
+        "int8" | "int16" | "int32" | "int64" | "int128" | "isize"
+            | "i8" | "i16" | "i32" | "i64" | "i128"
+            | "uint8" | "uint16" | "uint32" | "uint64" | "uint128" | "usize"
+            | "u8" | "u16" | "u32" | "u64" | "u128"
+    )
+}
+
 fn default_for_type(ty: &Type) -> Val {
     match ty.name.as_str() {
         "Vec" | "Stable" => Val::List(Rc::new(RefCell::new(Vec::new()))),
         "Option" => Val::Option(None),
-        "Int" | "i8" | "i16" | "i32" | "i64" | "isize" | "u8" | "u16" | "u32" | "u64" | "usize" => {
-            Val::Int(0)
-        }
+        name if is_int_type(name) => Val::Int(0),
         "Float" | "f32" | "f64" => Val::Float(0.0),
-        "Bool" => Val::Bool(false),
-        "Char" => Val::Char('\0'),
-        "Str" => Val::Str(String::new()),
+        "bool" => Val::Bool(false),
+        "char" => Val::Char('\0'),
+        "str" => Val::Str(String::new()),
         _ => Val::Unit,
     }
 }
@@ -554,7 +562,7 @@ fn exec_list_method(
             items.clear();
             Ok(Val::Unit)
         }
-        "len" => Ok(Val::Int(items.len() as i64)),
+        "len" => Ok(Val::Int(items.len() as i128)),
         "remove" => {
             if let Some(Val::Int(i)) = args.first() {
                 let idx = usize::try_from(*i).map_err(|_| rerr(pos, format!("negative index {}", i)))?;

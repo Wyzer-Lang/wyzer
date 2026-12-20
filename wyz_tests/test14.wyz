@@ -6,7 +6,7 @@
 // If a Vec can move its items when it grows, every edge goes stale.
 
 struct Node {
-    id: Int;
+    id: i64;
     edges: Vec<~Node>;
 }
 

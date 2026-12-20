@@ -34,11 +34,13 @@ pub struct Report {
     pub places: Vec<(String, String)>,
 }
 
-const BUILTINS: [&str; 23] = [
-    "Int", "Float", "Bool", "Char", "Str",
-    "i8", "i16", "i32", "i64", "isize",
-    "u8", "u16", "u32", "u64", "usize",
-    "f32", "f64",
+const BUILTINS: &[&str] = &[
+    "bool", "char", "str",
+    "float", "f32", "f64",
+    "int8", "int16", "int32", "int64", "int128", "isize",
+    "i8", "i16", "i32", "i64", "i128",
+    "uint8", "uint16", "uint32", "uint64", "uint128", "usize",
+    "u8", "u16", "u32", "u64", "u128",
     "Vec", "Stable", "Map", "Set", "Option", "Result",
 ];
 

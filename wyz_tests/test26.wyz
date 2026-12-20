@@ -3,8 +3,8 @@
 
 /// Doc comment on struct
 struct Point {
-    x: Int; /* inline block comment */
-    y: Int;
+    x: i64; /* inline block comment */
+    y: i64;
 }
 
 /* multi-line

@@ -2,7 +2,7 @@
 // status: settled
 // expect: reject
 
-struct Item { id: Int; }
+struct Item { id: i64; }
 
 fn pick_second(a: &Item, b: &Item) -> &Item { return b; }
 

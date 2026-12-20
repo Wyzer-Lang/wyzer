@@ -6,23 +6,29 @@ use std.io;
 
 struct Metrics {
     count: u32;
+    big: int128;
+    ubig: uint128;
     ratio: f64;
-    ok: Bool;
-    tag: Char;
+    ok: bool;
+    tag: char;
+    label: str;
 }
 
 fn main() {
-    var a: i32 = 10;
-    var b: i32 = 3;
+    var a: int8 = 10;
+    var b: uint8 = 3;
+    var c: i128 = 1000000000000;
+    var d: u128 = 42;
     var sum = a + b * 2;
     var neg = -a;
     var pi: f64 = 3.5;
     var scaled = pi * 2.0;
-    var ch: Char = 'W';
-    var flag: Bool = (a > b) && !(b == 0) || false;
+    var ch: char = 'W';
+    var flag: bool = (a > b) && !(b == 0) || false;
     var cmp = (a >= 10) && (b <= 3) && (a != b);
+    var s: str = "wy" + "zer";
 
-    const x = 9;
+    var x = 9;
     x = 10;
 
     std.io.println(x);

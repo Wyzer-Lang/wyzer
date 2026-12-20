@@ -8,7 +8,7 @@
 // That left logger with a dangling reference.
 // Rule P looks at every use over the whole lifetime, so config goes in main.
 
-struct Config    { value: Int; }
+struct Config    { value: i64; }
 struct Validator { config: &Config; }
 struct Logger    { config: &Config; }
 

@@ -5,7 +5,7 @@
 // A ~ value belongs to the common owner, not to either sibling.
 // By default it is read-only for the siblings.
 
-struct Config   { name: Str; }
+struct Config   { name: str; }
 struct Logger   { config: ~Config; }
 struct Renderer { config: ~Config; }
 

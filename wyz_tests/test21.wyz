@@ -2,9 +2,9 @@
 // status: settled
 // expect: reject
 
-struct Config { name: Str; }
+struct Config { name: str; }
 
-fn name_of() -> &Str {
+fn name_of() -> &str {
     var c = Config.new("x");
     return &c.name;   // ERROR(dangling-ref)
 }

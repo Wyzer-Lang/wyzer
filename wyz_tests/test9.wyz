@@ -2,7 +2,7 @@
 // status: settled
 // expect: reject
 
-struct Config { value: Int; }
+struct Config { value: i64; }
 
 fn make_ref() -> &Config {
     var c = Config.new(1);

@@ -4,12 +4,12 @@
 // place: n -> frame(main)
 
 struct Node {
-    value: Int;
+    value: i64;
     next: Option<~Node>;
     prev: Option<~Node>;
 }
 
-fn push_back(tail: Node!, v: Int) {
+fn push_back(tail: Node!, v: i64) {
     var n = Node.new(v, None, Some(tail));
     tail.next = Some(n);
 }

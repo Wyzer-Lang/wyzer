@@ -2,7 +2,7 @@
 // status: pending (concurrency rules are not written yet)
 // expect: reject
 
-struct Counter { n: Int; }
+struct Counter { n: i64; }
 
 fn bump(c: Counter!) { }
 

@@ -5,9 +5,9 @@
 // Rust rejects this. The draft mutation rule only forbids stale references,
 // which would allow it. Decide which one SORM wants.
 
-fn swap(a: Int!, b: Int!) { }
+fn swap(a: i64!, b: i64!) { }
 
 fn main() {
-    var x = Int.new(1);
+    var x = i64.new(1);
     swap(x, x);   // ERROR(alias-conflict)
 }

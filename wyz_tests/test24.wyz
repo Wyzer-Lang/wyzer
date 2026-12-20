@@ -6,7 +6,7 @@
 // Removed items stay in the cache's region until the cache itself ends.
 // The program is correct, but memory is not reclaimed in between.
 
-struct Item { id: Int; }
+struct Item { id: i64; }
 struct Cache { items: Vec<Item>; }
 
 fn churn(cache: Cache!) {

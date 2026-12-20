@@ -5,7 +5,7 @@
 // r lives in the whole function, but y only lives in the inner block.
 // After the block, r would point at a value that is gone.
 
-struct Item { id: Int; }
+struct Item { id: i64; }
 
 fn pick_first(a: &Item, b: &Item) -> &Item {
     return a;

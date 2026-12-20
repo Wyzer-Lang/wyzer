@@ -3,7 +3,7 @@
 // expect: reject
 
 struct Node {
-    value: Int;
+    value: i64;
     next: Option<~Node>;
 }
 

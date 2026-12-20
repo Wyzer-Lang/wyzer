@@ -11,4 +11,4 @@ struct Cursor {
     pos: ~Buffer;
 }
 
-struct Buffer { size: Int; }
+struct Buffer { size: i64; }

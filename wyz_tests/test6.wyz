@@ -8,12 +8,12 @@
 // If nodes can move, the parent pointer goes stale and this must be rejected.
 
 struct Node {
-    id: Int;
+    id: i64;
     parent: Option<&Node>;
     children: Stable<Node>;
 }
 
-fn add_child(parent: Node!, id: Int) {
+fn add_child(parent: Node!, id: i64) {
     var child = Node.new(id, Some(parent));
     parent.children.push(child);
 }

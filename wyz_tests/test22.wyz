@@ -4,7 +4,7 @@
 //
 // config must outlive both threads, so the function waits for them before it ends.
 
-struct Config { limit: Int; }
+struct Config { limit: i64; }
 
 fn worker(c: &Config) { use(c.limit); }
 

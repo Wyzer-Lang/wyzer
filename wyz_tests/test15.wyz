@@ -5,7 +5,7 @@
 // The edge still points at a node that has been removed.
 
 struct Node {
-    id: Int;
+    id: i64;
     edges: Vec<~Node>;
 }
 

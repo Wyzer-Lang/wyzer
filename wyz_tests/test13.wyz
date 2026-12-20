@@ -8,7 +8,7 @@
 // Rust cannot express this without Rc, RefCell and Weak, or unsafe code.
 
 struct Node {
-    value: Int;
+    value: i64;
     next: Option<~Node>;
     prev: Option<~Node>;
 }

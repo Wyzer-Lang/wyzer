@@ -7,7 +7,7 @@
 // Neither contains the other, so ~ is required.
 // Rule P places the data in App, the nearest owner that holds both.
 
-struct SharedData { total: Int; }
+struct SharedData { total: i64; }
 
 struct Logger   { data: ~SharedData; }
 struct Renderer { data: ~SharedData; }

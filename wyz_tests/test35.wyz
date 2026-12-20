@@ -2,7 +2,7 @@
 // status: settled
 // expect: accept
 
-struct Item { id: Int; }
+struct Item { id: i64; }
 struct Cache { items: Stable<Item>; }
 
 fn churn(cache: Cache!) {

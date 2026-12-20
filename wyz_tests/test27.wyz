@@ -2,7 +2,7 @@
 // expect: accept
 
 var global_mut = 9;
-const global_const: Int = 10;
+const global_const: i64 = 10;
 comptime var ct_mut = 42;
 comptime const ct_const = 98;
 
@@ -10,7 +10,7 @@ fn main() {
     var x = 9;
     const y = 9;
     comptime var cx = 9;
-    comptime const cy: Int = 98;
+    comptime const cy: i64 = 98;
     x = 12;
     cx = 13;
     global_mut = 14;

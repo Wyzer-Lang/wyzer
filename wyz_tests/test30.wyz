@@ -1,7 +1,7 @@
 // test: optional trailing semicolon on last expression in a block
 // expect: accept
 
-struct Item { id: Int; }
+struct Item { id: i64; }
 
 fn pick_first(a: &Item, b: &Item) -> &Item {
     a

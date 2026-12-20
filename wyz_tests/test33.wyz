@@ -2,7 +2,7 @@
 // status: settled
 // expect: reject
 
-struct Item { id: Int; }
+struct Item { id: i64; }
 struct List { items: Vec<Item>; }
 
 fn first(list: &List) -> &Item {

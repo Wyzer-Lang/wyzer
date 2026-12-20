@@ -6,7 +6,7 @@
 // Logger could be replaced or destroyed while Renderer still holds the pointer,
 // and the compiler cannot prove otherwise.
 
-struct SharedData { total: Int; }
+struct SharedData { total: i64; }
 
 struct Logger   { data: SharedData; }
 struct Renderer { data: &SharedData; }  // ERROR(needs-tilde)
