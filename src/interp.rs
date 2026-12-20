@@ -496,7 +496,7 @@ fn default_for_type(ty: &Type) -> Val {
         "Vec" | "Stable" => Val::List(Rc::new(RefCell::new(Vec::new()))),
         "Option" => Val::Option(None),
         name if is_int_type(name) => Val::Int(0),
-        "Float" | "f32" | "f64" => Val::Float(0.0),
+        "float" | "f32" | "f64" => Val::Float(0.0),
         "bool" => Val::Bool(false),
         "char" => Val::Char('\0'),
         "str" => Val::Str(String::new()),
