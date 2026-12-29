@@ -1,0 +1,19 @@
+// test: callee allocation stored into a caller-owned local
+// status: settled
+// expect: reject
+// trace: section 8b case 9 (test 13b)
+//
+// n is owned by push_back's frame but stored into the caller's node. v1
+// rejects this and points to a pool the caller owns.
+
+struct Node { id: i64; next: Option<~Node>; }
+
+fn push_back(tail: Node!, v: i64) {
+    var n = Node.new(v, None);
+    tail.next = Some(n);           // ERROR(escapes-callee)
+}
+
+fn main() {
+    var a = Node.new(1, None);
+    push_back(a, 2);
+}

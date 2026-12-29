@@ -53,6 +53,15 @@ A value cannot be moved by `return`, `push`, or by-value call while live referen
 ### `ERR0208` (`shared-drop-read`): Destructor reads through `~` field
 A `drop` function cannot read through a `~` field, because in a cycle the target may already have been dropped.
 
+### `ERR0209` (`no-source`): Reference return has no source parameter
+A function that returns a reference (`&T`) must have a reference parameter to derive its lifetime from.
+
+### `ERR0210` (`escapes-callee`): Local allocation escapes into caller parameter
+A value allocated in the callee's frame cannot be stored as a reference into a caller-owned parameter; construct it in a caller-owned `Stable` pool instead.
+
+### `ERR0211` (`summary-mismatch`): Function body contradicts declared summary clause
+An exported function's body returns or invalidates a parameter not permitted by its declared `from` or `invalidates` clause.
+
 ---
 
 ## Concurrency (`ERR0301`)

@@ -1,0 +1,17 @@
+// test: variable indices cannot be proven distinct
+// expect: reject
+// trace: section 8b case 12
+//
+// The callee is checked assuming distinct parameters, so the caller must prove
+// it.
+
+fn swap(a: i64!, b: i64!) { var t = a; a = b; b = t; }
+
+fn main() {
+    var v = Vec.new();
+    v.push(1);
+    v.push(2);
+    var i = 0;
+    var j = 1;
+    swap(v[i], v[j]);              // ERROR(alias-conflict)
+}

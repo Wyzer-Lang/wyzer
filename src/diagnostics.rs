@@ -216,6 +216,24 @@ pub const ERROR_DOCS: &[ErrorDoc] = &[
         detail: "A drop function cannot read through a ~ field, because in a cycle the target may already have been dropped.",
     },
     ErrorDoc {
+        id: "ERR0209",
+        code: "no-source",
+        title: "Reference return has no source parameter",
+        detail: "A function that returns a reference (&T) must have a reference parameter to derive its lifetime from.",
+    },
+    ErrorDoc {
+        id: "ERR0210",
+        code: "escapes-callee",
+        title: "Local allocation escapes into caller parameter",
+        detail: "A value allocated in the callee's frame cannot be stored as a reference into a caller-owned parameter; construct it in a caller-owned Stable pool instead.",
+    },
+    ErrorDoc {
+        id: "ERR0211",
+        code: "summary-mismatch",
+        title: "Function body contradicts declared summary clause",
+        detail: "An exported function's body returns or invalidates a parameter not permitted by its declared 'from' or 'invalidates' clause.",
+    },
+    ErrorDoc {
         id: "ERR0301",
         code: "data-race",
         title: "Concurrent data race",

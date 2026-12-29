@@ -1,0 +1,28 @@
+// test: logical unlink by relinking and marking dead
+// expect: accept
+// trace: section 7a (T1 to T4)
+//
+// Only reference fields and a scalar are written, so nothing is invalidated
+// and every reference stays valid.
+
+struct Node { id: i64; prev: Option<~Node>; next: Option<~Node>; dead: bool; }
+struct List { nodes: Stable<Node>; }
+
+fn push_back(list: List!, v: i64) {
+    list.nodes.push(Node.new(v, None, None, false));
+}
+
+fn main() {
+    var list = List.new();
+    push_back(list, 1);
+    push_back(list, 2);
+    push_back(list, 3);
+    list.nodes[0].next = Some(list.nodes[1]);
+    list.nodes[1].next = Some(list.nodes[2]);
+    list.nodes[1].prev = Some(list.nodes[0]);
+    list.nodes[2].prev = Some(list.nodes[1]);
+    list.nodes[0].next = list.nodes[1].next;
+    list.nodes[2].prev = list.nodes[1].prev;
+    list.nodes[1].dead = true;
+    use(list.nodes[0].next);
+}

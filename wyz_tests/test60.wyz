@@ -1,0 +1,24 @@
+// test: only type-compatible parameters count
+// status: settled
+// expect: accept
+// trace: section 8b case 6
+//
+// A Key cannot contain an Item, so the result of find derives from list alone
+// and the call may outlive key with no clause.
+
+struct Item { id: i64; }
+struct Key { k: i64; }
+struct List { items: Vec<Item>; }
+
+pub fn find(list: &List, key: &Key) -> &Item { return &list.items[0]; }
+
+fn main() {
+    var list = List.new();
+    list.items.push(Item.new(1));
+    var found = &list.items[0];
+    {
+        var key = Key.new(7);
+        found = find(&list, &key);
+    }
+    use(found);
+}

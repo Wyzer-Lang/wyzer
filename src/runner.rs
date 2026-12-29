@@ -79,6 +79,11 @@ fn run_file(path: &Path) -> Verdict {
         Err(_) => return Verdict::Fail(vec!["cannot read the file".to_string()]),
     };
 
+    // skip tests whose semantics are still undecided / pending.
+    if let Some(reason) = pending_reason(&src) {
+        return Verdict::Skip(reason);
+    }
+
     let tokens = lexer::lex(&src);
     for t in &tokens {
         if t.kind == lexer::Tok::Error {
@@ -89,11 +94,6 @@ fn run_file(path: &Path) -> Verdict {
         Ok(p) => p,
         Err(e) => return Verdict::Fail(vec![format!("{}:{}: {}", e.line, e.col, e.msg)]),
     };
-
-    // skip tests whose semantics are still undecided / pending.
-    if let Some(reason) = pending_reason(&src) {
-        return Verdict::Skip(reason);
-    }
 
     let exp = read_expectations(&src);
     let report = checker::check(&program);

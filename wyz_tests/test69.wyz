@@ -1,0 +1,22 @@
+// test: a recursive function reaches a summary fixpoint
+// status: settled
+// expect: accept
+// trace: section 8b case 11
+//
+// Starting from an empty summary, two passes find that the result derives from
+// n.
+
+struct Node { id: i64; next: Option<~Node>; }
+
+fn last(n: &Node) -> &Node {
+    match n.next {
+        Some(m) => { return last(m); }
+        None => { return n; }
+    }
+}
+
+fn main() {
+    var b = Node.new(2, None);
+    var a = Node.new(1, Some(b));
+    use(last(&a));
+}

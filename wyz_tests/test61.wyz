@@ -1,0 +1,17 @@
+// test: a reference result with nothing to point into
+// status: settled
+// expect: reject
+// trace: section 8b case 7
+//
+// A function that returns a reference but takes no reference parameter has no
+// source for it.
+
+struct Item { id: i64; }
+
+fn mk() -> &Item {                 // ERROR(no-source)
+    return mk();
+}
+
+fn main() {
+    use(mk());
+}

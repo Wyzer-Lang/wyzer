@@ -1,0 +1,23 @@
+// test: a live external reference into the pool blocks the move
+// status: pending (needs: pool move (D3a))
+// expect: reject
+// trace: D3a
+//
+// References from outside must be dead before a pool moves. r is used after
+// the assignment.
+
+struct Node { id: i64; prev: Option<~Node>; next: Option<~Node>; dead: bool; }
+struct List { nodes: Stable<Node>; }
+
+fn push_back(list: List!, v: i64) {
+    list.nodes.push(Node.new(v, None, None, false));
+}
+
+fn main() {
+    var list = List.new();
+    var fresh: Stable<Node> = Stable.new();
+    fresh.push(Node.new(1, None, None, false));
+    var r = &fresh[0];
+    list.nodes = fresh;            // ERROR(move-while-borrowed)
+    use(r);
+}

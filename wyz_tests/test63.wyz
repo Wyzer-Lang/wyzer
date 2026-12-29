@@ -1,0 +1,21 @@
+// test: stored argument dies before its holder
+// status: settled
+// expect: reject
+// trace: section 8b case 8'
+//
+// x lives in an inner block, bag outside, so bag would hold a dangling
+// reference after the block.
+
+struct Item { id: i64; }
+struct Bag { items: Vec<~Item>; }
+
+fn add(bag: Bag!, item: ~Item) { bag.items.push(item); }
+
+fn main() {
+    var bag = Bag.new();
+    {
+        var x = Item.new(1);
+        add(bag, x);               // ERROR(dangling-ref)
+    }
+    use(bag.items[0]);
+}

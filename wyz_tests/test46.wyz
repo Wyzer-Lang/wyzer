@@ -1,0 +1,14 @@
+// test: replacing a whole Vec invalidates references into it
+// status: settled
+// expect: reject
+// trace: D3 row 8
+//
+// Assigning a new Vec drops the old contents, so r is stale.
+
+fn main() {
+    var v = Vec.new();
+    v.push(1);
+    var r = &v[0];
+    v = Vec.new();
+    use(r);                        // ERROR(stale-ref)
+}

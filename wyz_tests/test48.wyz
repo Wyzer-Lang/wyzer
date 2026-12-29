@@ -1,0 +1,22 @@
+// test: growing a Stable invalidates nothing
+// status: settled
+// expect: accept
+// trace: section 3 E3, D3 row 6
+//
+// push_back only pushes into a Stable pool, so its summary invalidates nothing
+// and first survives the call.
+
+struct Node { id: i64; prev: Option<~Node>; next: Option<~Node>; }
+struct List { nodes: Stable<Node>; }
+
+fn push_back(list: List!, v: i64) {
+    list.nodes.push(Node.new(v, None, None));
+}
+
+fn main() {
+    var list = List.new();
+    push_back(list, 1);
+    var first = &list.nodes[0];
+    push_back(list, 2);
+    use(first);
+}

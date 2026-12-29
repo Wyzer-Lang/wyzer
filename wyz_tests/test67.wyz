@@ -1,0 +1,19 @@
+// test: a call that clears a Vec invalidates references into it
+// status: settled
+// expect: reject
+// trace: section 8b case 10'
+//
+// clear_all empties the vector, so r is stale after the call.
+
+struct Item { id: i64; }
+struct List { items: Vec<Item>; }
+
+fn clear_all(list: List!) { list.items.clear(); }
+
+fn main() {
+    var list = List.new();
+    list.items.push(Item.new(1));
+    var r = &list.items[0];
+    clear_all(list);
+    use(r);                        // ERROR(stale-ref)
+}

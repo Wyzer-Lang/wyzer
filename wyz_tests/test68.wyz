@@ -1,0 +1,20 @@
+// test: exported default assumes the worst
+// status: settled
+// expect: reject
+// trace: section 8b case 10''
+//
+// An exported touch with no clause is assumed to invalidate everything under
+// its argument.
+
+struct Item { id: i64; }
+struct List { items: Vec<Item>; counter: i64; }
+
+pub fn touch(list: List!) { list.counter = 5; }
+
+fn main() {
+    var list = List.new(0);
+    list.items.push(Item.new(1));
+    var r = &list.items[0];
+    touch(list);
+    use(r);                        // ERROR(stale-ref)
+}

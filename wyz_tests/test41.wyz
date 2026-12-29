@@ -1,0 +1,45 @@
+// test: control flow (if/else if/else, while, break, continue, match)
+// status: settled
+// expect: accept
+
+use std.io;
+
+fn classify(n: i64) -> str {
+    if n < 0 {
+        return "negative";
+    } else if n == 0 {
+        return "zero";
+    } else {
+        return "positive";
+    }
+}
+
+fn describe_opt(v: Option<i64>) -> i64 {
+    match v {
+        Some(x) => { return x * 10; }
+        None => { return -1; }
+    }
+}
+
+fn main() {
+    var i = 0;
+    var sum = 0;
+    while i < 10 {
+        i = i + 1;
+        if i % 2 == 0 {
+            continue;
+        }
+        if i > 7 {
+            break;
+        }
+        sum = sum + i;
+    }
+
+    match sum {
+        16 => io.println("sum is sixteen"),
+        _ => io.println("unexpected sum:", sum)
+    }
+
+    io.println(classify(-3), classify(0), classify(5));
+    io.println(describe_opt(Some(4)), describe_opt(None));
+}

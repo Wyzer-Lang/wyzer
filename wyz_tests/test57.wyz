@@ -1,0 +1,20 @@
+// test: a checked clause restores precision
+// status: settled
+// expect: accept
+// trace: section 8b case 3
+//
+// With `from a` the body is checked (it returns a), so the call may outlive y.
+
+struct Item { id: i64; }
+
+pub fn pick_first(a: &Item, b: &Item) -> &Item from a { return a; }
+
+fn main() {
+    var x = Item.new(1);
+    var s = &x;
+    {
+        var y = Item.new(2);
+        s = pick_first(&x, &y);
+    }
+    use(s);
+}

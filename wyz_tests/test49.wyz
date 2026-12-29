@@ -1,0 +1,20 @@
+// test: removing a Stable item makes references to it stale
+// expect: reject
+// trace: D3 row 7
+//
+// After the removal, r points at a dead item.
+
+struct Node { id: i64; prev: Option<~Node>; next: Option<~Node>; }
+struct List { nodes: Stable<Node>; }
+
+fn push_back(list: List!, v: i64) {
+    list.nodes.push(Node.new(v, None, None));
+}
+
+fn main() {
+    var list = List.new();
+    push_back(list, 1);
+    var r = &list.nodes[0];
+    list.nodes.remove(0);
+    use(r);                        // ERROR(stale-ref)
+}

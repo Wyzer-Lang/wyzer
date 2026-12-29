@@ -1,0 +1,17 @@
+// test: the same operation, built in a pool the caller owns
+// expect: accept
+// trace: section 8b case 9'
+//
+// Constructing the node in place in the caller's Stable pool means nothing
+// escapes the callee's frame.
+
+struct Node { id: i64; }
+struct List { nodes: Stable<Node>; }
+
+fn push_back(list: List!, v: i64) { list.nodes.push(Node.new(v)); }
+
+fn main() {
+    var list = List.new();
+    push_back(list, 1);
+    push_back(list, 2);
+}

@@ -1,0 +1,22 @@
+// test: references made after replacement are valid
+// status: pending (needs: whole-place replacement, pool move (D3a))
+// expect: accept
+// trace: D3 row 8
+//
+// r is created after the assignment, so it records the new epoch.
+
+struct Node { id: i64; prev: Option<~Node>; next: Option<~Node>; dead: bool; }
+struct List { nodes: Stable<Node>; }
+
+fn push_back(list: List!, v: i64) {
+    list.nodes.push(Node.new(v, None, None, false));
+}
+
+fn main() {
+    var list = List.new();
+    var fresh: Stable<Node> = Stable.new();
+    fresh.push(Node.new(1, None, None, false));
+    list.nodes = fresh;
+    var r = &list.nodes[0];
+    use(r);
+}

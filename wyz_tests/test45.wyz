@@ -1,0 +1,17 @@
+// test: writing a scalar field invalidates nothing
+// expect: accept
+// trace: D3 row 1
+//
+// A reference to an element survives a write to a scalar field of the same
+// list.
+
+struct Item { id: i64; }
+struct List { items: Vec<Item>; counter: i64; }
+
+fn main() {
+    var list = List.new(0);
+    list.items.push(Item.new(1));
+    var r = &list.items[0];
+    list.counter = 5;
+    use(r);
+}

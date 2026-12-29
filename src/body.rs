@@ -36,12 +36,14 @@ pub fn check_bodies(
             Item::Struct(_) | Item::Use(_) => {}
         }
     }
-    let sums = summarize(program);
+    let sums = summarize(program, structs);
+    let inv_sums = summarize_invalidates(program, structs);
+    let store_sums = summarize_stores(program);
     let mut out: Vec<Diag> = Vec::new();
     let mut places: Vec<(String, String)> = Vec::new();
     for item in &program.items {
         if let Item::Fn(f) = item {
-            let (diags, ps) = check_fn(f, structs, &fns, &globals, &sums);
+            let (diags, ps) = check_fn(f, structs, &fns, &globals, &sums, &inv_sums, &store_sums);
             out.extend(diags);
             places.extend(ps);
         }
@@ -53,7 +55,31 @@ pub fn check_bodies(
 
 type ParamSet = BTreeSet<usize>;
 
-pub fn summarize(p: &Program) -> BTreeMap<String, ParamSet> {
+fn can_contain_type(
+    ty: &Type,
+    target: &str,
+    structs: &BTreeMap<String, &StructDecl>,
+    seen: &mut BTreeSet<String>,
+) -> bool {
+    if ty.name == target {
+        return true;
+    }
+    if ty.args.iter().any(|a| can_contain_type(a, target, structs, seen)) {
+        return true;
+    }
+    if seen.insert(ty.name.clone()) {
+        if let Some(s) = structs.get(&ty.name) {
+            for f in &s.fields {
+                if can_contain_type(&f.ty, target, structs, seen) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+pub fn summarize(p: &Program, structs: &BTreeMap<String, &StructDecl>) -> BTreeMap<String, ParamSet> {
     let fns: Vec<&FnDecl> = p
         .items
         .iter()
@@ -64,7 +90,29 @@ pub fn summarize(p: &Program) -> BTreeMap<String, ParamSet> {
     loop {
         let mut changed = false;
         for f in &fns {
-            let new = returned_params(f, &sums);
+            let new = if f.is_pub {
+                if let Some(names) = &f.from_clause {
+                    names
+                        .iter()
+                        .filter_map(|n| f.params.iter().position(|p| &p.name == n))
+                        .collect()
+                } else if let Some(ret) = &f.ret {
+                    let mut set = ParamSet::new();
+                    for (i, param) in f.params.iter().enumerate() {
+                        if param.ty.is_ref || param.ty.shared {
+                            let mut seen = BTreeSet::new();
+                            if can_contain_type(&param.ty, &ret.name, structs, &mut seen) {
+                                set.insert(i);
+                            }
+                        }
+                    }
+                    set
+                } else {
+                    ParamSet::new()
+                }
+            } else {
+                returned_params(f, &sums)
+            };
             if new != sums[&f.name] {
                 sums.insert(f.name.clone(), new);
                 changed = true;
@@ -113,6 +161,26 @@ fn walk_summary(
                 }
             }
             Stmt::Block(inner) => walk_summary(inner, env, sums, out, false),
+            Stmt::If { then_block, else_block, .. } => {
+                walk_summary(then_block, env, sums, out, is_fn_body);
+                if let Some(eb) = else_block {
+                    walk_summary(eb, env, sums, out, is_fn_body);
+                }
+            }
+            Stmt::While { body, .. } => walk_summary(body, env, sums, out, false),
+            Stmt::Match { scrutinee, arms, .. } => {
+                let scr_origins = param_origins(scrutinee, env, sums);
+                for arm in arms {
+                    let mut arm_env = env.clone();
+                    match &arm.pat {
+                        Pattern::Variant(_, Some(bind)) | Pattern::Ident(bind) => {
+                            arm_env.insert(bind.clone(), scr_origins.clone());
+                        }
+                        _ => {}
+                    }
+                    walk_summary(&arm.body, &mut arm_env, sums, out, is_fn_body);
+                }
+            }
             Stmt::Expr(Expr { kind: ExprKind::Assign(l, r), .. }) => {
                 if let ExprKind::Name(n) = &l.kind {
                     let o = param_origins(r, env, sums);
@@ -150,12 +218,382 @@ fn param_origins(
     }
 }
 
+pub fn summarize_invalidates(
+    p: &Program,
+    structs: &BTreeMap<String, &StructDecl>,
+) -> BTreeMap<String, ParamSet> {
+    let fns: Vec<&FnDecl> = p
+        .items
+        .iter()
+        .filter_map(|i| if let Item::Fn(f) = i { Some(f) } else { None })
+        .collect();
+    let mut sums: BTreeMap<String, ParamSet> =
+        fns.iter().map(|f| (f.name.clone(), ParamSet::new())).collect();
+    loop {
+        let mut changed = false;
+        for f in &fns {
+            let new = if f.is_pub {
+                if let Some(names) = &f.invalidates_clause {
+                    names
+                        .iter()
+                        .filter_map(|n| f.params.iter().position(|p| &p.name == n))
+                        .collect()
+                } else {
+                    f.params
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, p)| p.mutates)
+                        .map(|(i, _)| i)
+                        .collect()
+                }
+            } else {
+                invalidated_params(f, structs, &sums)
+            };
+            if new != sums[&f.name] {
+                sums.insert(f.name.clone(), new);
+                changed = true;
+            }
+        }
+        if !changed {
+            return sums;
+        }
+    }
+}
+
+fn invalidated_params(
+    f: &FnDecl,
+    structs: &BTreeMap<String, &StructDecl>,
+    sums: &BTreeMap<String, ParamSet>,
+) -> ParamSet {
+    let mut param_idx: BTreeMap<String, (usize, String)> = BTreeMap::new();
+    for (i, p) in f.params.iter().enumerate() {
+        if p.mutates {
+            param_idx.insert(p.name.clone(), (i, p.ty.name.clone()));
+        }
+    }
+    let mut out = ParamSet::new();
+    walk_inv(&f.body, &param_idx, structs, sums, &mut out);
+    out
+}
+
+fn is_stable_member(
+    e: &Expr,
+    param_idx: &BTreeMap<String, (usize, String)>,
+    structs: &BTreeMap<String, &StructDecl>,
+) -> bool {
+    match &e.kind {
+        ExprKind::Name(n) => param_idx
+            .get(n)
+            .map(|(_, ty)| ty == "Stable")
+            .unwrap_or(false),
+        ExprKind::Member(obj, field_name) => {
+            if let ExprKind::Name(n) = &obj.kind {
+                if let Some((_, ty)) = param_idx.get(n) {
+                    if let Some(s) = structs.get(ty) {
+                        if let Some(f) = s.fields.iter().find(|f| &f.name == field_name) {
+                            return f.ty.name == "Stable";
+                        }
+                    }
+                }
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+fn is_scalar_member(
+    target: &Expr,
+    param_idx: &BTreeMap<String, (usize, String)>,
+    structs: &BTreeMap<String, &StructDecl>,
+) -> bool {
+    let ExprKind::Member(obj, field_name) = &target.kind else { return false };
+    let ExprKind::Name(n) = &obj.kind else { return false };
+    let Some((_, ty)) = param_idx.get(n) else { return false };
+    let Some(s) = structs.get(ty) else { return false };
+    let Some(f) = s.fields.iter().find(|f| &f.name == field_name) else { return false };
+    !f.ty.is_ref && !f.ty.shared && is_scalar_type(&f.ty.name)
+}
+
+fn walk_inv(
+    b: &Block,
+    param_idx: &BTreeMap<String, (usize, String)>,
+    structs: &BTreeMap<String, &StructDecl>,
+    sums: &BTreeMap<String, ParamSet>,
+    out: &mut ParamSet,
+) {
+    for s in &b.stmts {
+        match s {
+            Stmt::Var(v) => walk_inv_expr(&v.value, param_idx, structs, sums, out),
+            Stmt::Return { value: Some(v), .. } => walk_inv_expr(v, param_idx, structs, sums, out),
+            Stmt::Tail(v) => walk_inv_expr(v, param_idx, structs, sums, out),
+            Stmt::Expr(e) => walk_inv_expr(e, param_idx, structs, sums, out),
+            Stmt::Block(inner) => walk_inv(inner, param_idx, structs, sums, out),
+            Stmt::If { cond, then_block, else_block, .. } => {
+                walk_inv_expr(cond, param_idx, structs, sums, out);
+                walk_inv(then_block, param_idx, structs, sums, out);
+                if let Some(eb) = else_block {
+                    walk_inv(eb, param_idx, structs, sums, out);
+                }
+            }
+            Stmt::While { cond, body, .. } => {
+                walk_inv_expr(cond, param_idx, structs, sums, out);
+                walk_inv(body, param_idx, structs, sums, out);
+            }
+            Stmt::Match { scrutinee, arms, .. } => {
+                walk_inv_expr(scrutinee, param_idx, structs, sums, out);
+                for arm in arms {
+                    walk_inv(&arm.body, param_idx, structs, sums, out);
+                }
+            }
+            Stmt::Return { value: None, .. } | Stmt::Break { .. } | Stmt::Continue { .. } => {}
+        }
+    }
+}
+
+fn walk_inv_expr(
+    e: &Expr,
+    param_idx: &BTreeMap<String, (usize, String)>,
+    structs: &BTreeMap<String, &StructDecl>,
+    sums: &BTreeMap<String, ParamSet>,
+    out: &mut ParamSet,
+) {
+    match &e.kind {
+        ExprKind::Assign(target, value) => {
+            if !is_scalar_member(target, param_idx, structs) {
+                if let Some(root) = expr_root_name(target) {
+                    if let Some((idx, _)) = param_idx.get(&root) {
+                        out.insert(*idx);
+                    }
+                }
+            }
+            walk_inv_expr(value, param_idx, structs, sums, out);
+        }
+        ExprKind::Call(callee, args) => {
+            if let ExprKind::Member(obj, method) = &callee.kind {
+                let growth = ["push", "insert"];
+                let removal = ["remove", "clear", "pop"];
+                if removal.contains(&method.as_str())
+                    || (growth.contains(&method.as_str()) && !is_stable_member(obj, param_idx, structs))
+                {
+                    if let Some(root) = expr_root_name(obj) {
+                        if let Some((idx, _)) = param_idx.get(&root) {
+                            out.insert(*idx);
+                        }
+                    }
+                }
+            } else if let ExprKind::Name(fn_name) = &callee.kind {
+                if matches!(fn_name.as_str(), "remove" | "rm") {
+                    if let Some(first) = args.first() {
+                        if let Some(root) = expr_root_name(first) {
+                            if let Some((idx, _)) = param_idx.get(&root) {
+                                out.insert(*idx);
+                            }
+                        }
+                    }
+                } else if let Some(callee_inv) = sums.get(fn_name) {
+                    for &ci in callee_inv {
+                        if let Some(arg) = args.get(ci) {
+                            if let Some(root) = expr_root_name(arg) {
+                                if let Some((idx, _)) = param_idx.get(&root) {
+                                    out.insert(*idx);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            walk_inv_expr(callee, param_idx, structs, sums, out);
+            for a in args {
+                walk_inv_expr(a, param_idx, structs, sums, out);
+            }
+        }
+        ExprKind::Member(obj, _) | ExprKind::Ref(obj) | ExprKind::Unary(_, obj) => {
+            walk_inv_expr(obj, param_idx, structs, sums, out);
+        }
+        ExprKind::Index(obj, idx) | ExprKind::Binary(_, obj, idx) => {
+            walk_inv_expr(obj, param_idx, structs, sums, out);
+            walk_inv_expr(idx, param_idx, structs, sums, out);
+        }
+        _ => {}
+    }
+}
+
+pub type StoreSet = BTreeSet<(usize, usize)>;
+
+pub fn summarize_stores(p: &Program) -> BTreeMap<String, StoreSet> {
+    let fns: Vec<&FnDecl> = p
+        .items
+        .iter()
+        .filter_map(|i| if let Item::Fn(f) = i { Some(f) } else { None })
+        .collect();
+    let mut sums: BTreeMap<String, StoreSet> =
+        fns.iter().map(|f| (f.name.clone(), StoreSet::new())).collect();
+    loop {
+        let mut changed = false;
+        for f in &fns {
+            let new = stored_params(f, &sums);
+            if new != sums[&f.name] {
+                sums.insert(f.name.clone(), new);
+                changed = true;
+            }
+        }
+        if !changed {
+            return sums;
+        }
+    }
+}
+
+fn stored_params(f: &FnDecl, sums: &BTreeMap<String, StoreSet>) -> StoreSet {
+    let mut env: BTreeMap<String, ParamSet> = BTreeMap::new();
+    let mut mut_params: BTreeMap<String, usize> = BTreeMap::new();
+    for (i, p) in f.params.iter().enumerate() {
+        env.insert(p.name.clone(), ParamSet::from([i]));
+        if p.mutates {
+            mut_params.insert(p.name.clone(), i);
+        }
+    }
+    let mut out = StoreSet::new();
+    walk_stores(&f.body, &mut env, &mut_params, sums, &mut out);
+    out
+}
+
+fn expr_param_roots(e: &Expr, env: &BTreeMap<String, ParamSet>) -> ParamSet {
+    match &e.kind {
+        ExprKind::Name(n) => env.get(n).cloned().unwrap_or_default(),
+        ExprKind::Ref(x) | ExprKind::Member(x, _) | ExprKind::Index(x, _) => {
+            expr_param_roots(x, env)
+        }
+        ExprKind::Call(callee, args) => {
+            if let ExprKind::Name(n) = &callee.kind {
+                if n == "Some" {
+                    return args
+                        .first()
+                        .map(|a| expr_param_roots(a, env))
+                        .unwrap_or_default();
+                }
+            }
+            ParamSet::new()
+        }
+        _ => ParamSet::new(),
+    }
+}
+
+fn walk_stores(
+    b: &Block,
+    env: &mut BTreeMap<String, ParamSet>,
+    mut_params: &BTreeMap<String, usize>,
+    sums: &BTreeMap<String, StoreSet>,
+    out: &mut StoreSet,
+) {
+    for s in &b.stmts {
+        match s {
+            Stmt::Var(v) => {
+                let o = expr_param_roots(&v.value, env);
+                env.insert(v.name.clone(), o);
+                walk_stores_expr(&v.value, env, mut_params, sums, out);
+            }
+            Stmt::Return { value: Some(v), .. } | Stmt::Tail(v) | Stmt::Expr(v) => {
+                walk_stores_expr(v, env, mut_params, sums, out);
+            }
+            Stmt::Block(inner) => walk_stores(inner, env, mut_params, sums, out),
+            Stmt::If { cond, then_block, else_block, .. } => {
+                walk_stores_expr(cond, env, mut_params, sums, out);
+                walk_stores(then_block, env, mut_params, sums, out);
+                if let Some(eb) = else_block {
+                    walk_stores(eb, env, mut_params, sums, out);
+                }
+            }
+            Stmt::While { cond, body, .. } => {
+                walk_stores_expr(cond, env, mut_params, sums, out);
+                walk_stores(body, env, mut_params, sums, out);
+            }
+            Stmt::Match { scrutinee, arms, .. } => {
+                walk_stores_expr(scrutinee, env, mut_params, sums, out);
+                for arm in arms {
+                    let mut arm_env = env.clone();
+                    if let Pattern::Variant(_, Some(bind)) | Pattern::Ident(bind) = &arm.pat {
+                        let o = expr_param_roots(scrutinee, env);
+                        arm_env.insert(bind.clone(), o);
+                    }
+                    walk_stores(&arm.body, &mut arm_env, mut_params, sums, out);
+                }
+            }
+            Stmt::Return { value: None, .. } | Stmt::Break { .. } | Stmt::Continue { .. } => {}
+        }
+    }
+}
+
+fn walk_stores_expr(
+    e: &Expr,
+    env: &mut BTreeMap<String, ParamSet>,
+    mut_params: &BTreeMap<String, usize>,
+    sums: &BTreeMap<String, StoreSet>,
+    out: &mut StoreSet,
+) {
+    match &e.kind {
+        ExprKind::Assign(target, value) => {
+            if let Some(dst_root) = expr_root_name(target) {
+                if let Some(&dst_idx) = mut_params.get(&dst_root) {
+                    for src_idx in expr_param_roots(value, env) {
+                        out.insert((src_idx, dst_idx));
+                    }
+                }
+            }
+            walk_stores_expr(value, env, mut_params, sums, out);
+        }
+        ExprKind::Call(callee, args) => {
+            if let ExprKind::Member(obj, method) = &callee.kind {
+                if matches!(method.as_str(), "push" | "insert") {
+                    if let Some(dst_root) = expr_root_name(obj) {
+                        if let Some(&dst_idx) = mut_params.get(&dst_root) {
+                            for arg in args {
+                                for src_idx in expr_param_roots(arg, env) {
+                                    out.insert((src_idx, dst_idx));
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if let ExprKind::Name(fn_name) = &callee.kind {
+                if let Some(callee_stores) = sums.get(fn_name) {
+                    for &(src_ci, dst_ci) in callee_stores {
+                        if let (Some(src_arg), Some(dst_arg)) = (args.get(src_ci), args.get(dst_ci)) {
+                            if let Some(dst_root) = expr_root_name(dst_arg) {
+                                if let Some(&dst_idx) = mut_params.get(&dst_root) {
+                                    for src_idx in expr_param_roots(src_arg, env) {
+                                        out.insert((src_idx, dst_idx));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            walk_stores_expr(callee, env, mut_params, sums, out);
+            for a in args {
+                walk_stores_expr(a, env, mut_params, sums, out);
+            }
+        }
+        ExprKind::Member(obj, _) | ExprKind::Ref(obj) | ExprKind::Unary(_, obj) => {
+            walk_stores_expr(obj, env, mut_params, sums, out);
+        }
+        ExprKind::Index(obj, idx) | ExprKind::Binary(_, obj, idx) => {
+            walk_stores_expr(obj, env, mut_params, sums, out);
+            walk_stores_expr(idx, env, mut_params, sums, out);
+        }
+        _ => {}
+    }
+}
+
 pub fn check_fn(
     f: &FnDecl,
     structs: &BTreeMap<String, &StructDecl>,
     fns: &BTreeMap<String, &FnDecl>,
     globals: &[&VarDecl],
     sums: &BTreeMap<String, ParamSet>,
+    inv_sums: &BTreeMap<String, ParamSet>,
+    store_sums: &BTreeMap<String, StoreSet>,
 ) -> (Vec<Diag>, Vec<(String, String)>) {
     let mut out: Vec<Diag> = Vec::new();
     // Seed the env with globals and parameters.
@@ -165,7 +603,9 @@ pub fn check_fn(
         info.is_const = g.kind == VarKind::Const;
         env.insert(g.name.clone(), info);
     }
-    for p in &f.params {
+    let mut param_indices: BTreeMap<String, usize> = BTreeMap::new();
+    for (i, p) in f.params.iter().enumerate() {
+        param_indices.insert(p.name.clone(), i);
         env.insert(p.name.clone(), VarInfo {
             origins: BTreeSet::new(),
             mutated_after_ref: false,
@@ -177,10 +617,20 @@ pub fn check_fn(
             depth: 0,
         });
     }
+    let allowed_from: Option<ParamSet> = f.from_clause.as_ref().map(|names| {
+        names
+            .iter()
+            .filter_map(|n| param_indices.get(n).copied())
+            .collect()
+    });
     let mut cx = Cx {
         structs,
         fns,
         sums,
+        inv_sums,
+        store_sums,
+        param_indices,
+        allowed_from,
         fn_name: &f.name,
         fn_ret: f.ret.as_ref(),
         out: &mut out,
@@ -191,6 +641,20 @@ pub fn check_fn(
     };
     cx.block(&f.body, &mut env);
     let places = cx.places;
+    if out.is_empty() && f.ret.as_ref().map(|r| r.is_ref) == Some(true) {
+        let has_ref_param = f.params.iter().any(|p| p.ty.is_ref || p.ty.shared);
+        let empty_sum = sums.get(&f.name).map(|s| s.is_empty()).unwrap_or(true);
+        if !has_ref_param || empty_sum {
+            out.push(diag(
+                f.pos,
+                "no-source",
+                format!(
+                    "function '{}' returns a reference but has no reference parameter to derive from",
+                    f.name
+                ),
+            ));
+        }
+    }
     (out, places)
 }
 
@@ -198,6 +662,10 @@ struct Cx<'a> {
     structs: &'a BTreeMap<String, &'a StructDecl>,
     fns: &'a BTreeMap<String, &'a FnDecl>,
     sums: &'a BTreeMap<String, ParamSet>,
+    inv_sums: &'a BTreeMap<String, ParamSet>,
+    store_sums: &'a BTreeMap<String, StoreSet>,
+    param_indices: BTreeMap<String, usize>,
+    allowed_from: Option<ParamSet>,
     fn_name: &'a str,
     fn_ret: Option<&'a Type>,
     out: &'a mut Vec<Diag>,
@@ -308,6 +776,74 @@ impl<'a> Cx<'a> {
                     }
                 }
             }
+            Stmt::If { cond, then_block, else_block, .. } => {
+                self.eval_expr(cond, env);
+                let mut then_env = env.clone();
+                self.scope.push(format!("if({}:{})", self.fn_name, then_block.pos.line));
+                self.block(then_block, &mut then_env);
+                self.scope.pop();
+                for (k, v) in &then_env {
+                    if let Some(outer) = env.get_mut(k) {
+                        if v.mutated_after_ref {
+                            outer.mutated_after_ref = true;
+                        }
+                    }
+                }
+                if let Some(eb) = else_block {
+                    let mut else_env = env.clone();
+                    self.scope.push(format!("else({}:{})", self.fn_name, eb.pos.line));
+                    self.block(eb, &mut else_env);
+                    self.scope.pop();
+                    for (k, v) in &else_env {
+                        if let Some(outer) = env.get_mut(k) {
+                            if v.mutated_after_ref {
+                                outer.mutated_after_ref = true;
+                            }
+                        }
+                    }
+                }
+            }
+            Stmt::While { cond, body, .. } => {
+                self.eval_expr(cond, env);
+                let mut loop_env = env.clone();
+                self.scope.push(format!("while({}:{})", self.fn_name, body.pos.line));
+                self.block(body, &mut loop_env);
+                self.scope.pop();
+                for (k, v) in &loop_env {
+                    if let Some(outer) = env.get_mut(k) {
+                        if v.mutated_after_ref {
+                            outer.mutated_after_ref = true;
+                        }
+                    }
+                }
+            }
+            Stmt::Match { scrutinee, arms, .. } => {
+                let scr_info = self.eval_expr(scrutinee, env);
+                let scr_ty = self.infer_type(scrutinee, env);
+                for arm in arms {
+                    let mut arm_env = env.clone();
+                    if let Pattern::Variant(_, Some(bind)) | Pattern::Ident(bind) = &arm.pat {
+                        let mut vinfo = match &scr_info {
+                            ExprInfo::Ref { origins } => VarInfo::reference(origins.clone(), arm.pos),
+                            ExprInfo::Owned { ty_name } => VarInfo::owned(arm.pos, ty_name.clone().or_else(|| scr_ty.clone())),
+                            ExprInfo::Unknown => VarInfo::owned(arm.pos, scr_ty.clone()),
+                        };
+                        vinfo.depth = self.scope.len();
+                        arm_env.insert(bind.clone(), vinfo);
+                    }
+                    self.scope.push(format!("match({}:{})", self.fn_name, arm.pos.line));
+                    self.block(&arm.body, &mut arm_env);
+                    self.scope.pop();
+                    for (k, v) in &arm_env {
+                        if let Some(outer) = env.get_mut(k) {
+                            if v.mutated_after_ref {
+                                outer.mutated_after_ref = true;
+                            }
+                        }
+                    }
+                }
+            }
+            Stmt::Break { .. } | Stmt::Continue { .. } => {}
             Stmt::Block(b) => {
                 let mut inner = env.clone();
                 self.scope.push(format!("block({}:{})", self.fn_name, b.pos.line));
@@ -330,6 +866,34 @@ impl<'a> Cx<'a> {
         let Some(expr) = value else { return };
 
         if ret_ty.is_ref {
+            if let Some(allowed) = &self.allowed_from {
+                let root = match &expr.kind {
+                    ExprKind::Ref(inner) => expr_root_name(inner),
+                    _ => expr_root_name(expr),
+                };
+                if let Some(r) = &root {
+                    let mut derived = ParamSet::new();
+                    if let Some(&idx) = self.param_indices.get(r) {
+                        derived.insert(idx);
+                    } else if let Some(info) = env.get(r) {
+                        for o in &info.origins {
+                            if let Some(&idx) = self.param_indices.get(o) {
+                                derived.insert(idx);
+                            }
+                        }
+                    }
+                    if derived.iter().any(|idx| !allowed.contains(idx)) {
+                        self.err(
+                            pos,
+                            "summary-mismatch",
+                            format!(
+                                "function '{}' returns a reference not allowed by its 'from' clause",
+                                self.fn_name
+                            ),
+                        );
+                    }
+                }
+            }
             // Returning a reference: check that it isn't into a local.
             let root = match &expr.kind {
                 ExprKind::Ref(inner) => expr_root_name(inner),
@@ -407,12 +971,17 @@ impl<'a> Cx<'a> {
         //    E.g. `x.other = y` where `other: &Node`.
         self.check_needs_tilde_assign(target, value, pos, env);
 
+        // escapes-callee: storing a local allocation as a reference into a caller-owned parameter.
+        self.check_escapes_callee(target, value, pos, env);
+
         // stale-ref check on the value being read.
         self.check_stale_on_use(value, pos, env);
 
-        // After mutation of target's root, mark refs into it as stale.
-        if let Some(target_root) = expr_root_name(target) {
-            self.mark_mutated(&target_root, env);
+        // After mutation of target's root, mark refs into it as stale (scalar field writes keep refs).
+        if !self.is_scalar_field_write(target, env) {
+            if let Some(target_root) = expr_root_name(target) {
+                self.mark_mutated(&target_root, env);
+            }
         }
         let info = self.eval_expr(value, env);
 
@@ -497,6 +1066,50 @@ impl<'a> Cx<'a> {
                 format!(
                     "assigning '{}' to field '{}' of '{}' using '&' but they are unrelated locals; use ~",
                     value_root, field_name, obj_root
+                ),
+            );
+        }
+    }
+
+    fn check_escapes_callee(&mut self, target: &Expr, value: &Expr, pos: Pos, env: &Env) {
+        let ExprKind::Member(obj, field_name) = &target.kind else { return };
+        if !self.member_has_ref_or_shared(obj, field_name, env) {
+            return;
+        }
+        let Some(target_root) = expr_root_name(obj) else { return };
+        let Some(target_info) = env.get(&target_root) else { return };
+        if target_info.depth != 0 {
+            return; // not a parameter
+        }
+        let val_name = match &value.kind {
+            ExprKind::Name(n) => Some(n.clone()),
+            ExprKind::Ref(inner) => expr_root_name(inner),
+            ExprKind::Call(callee, args) => {
+                if let ExprKind::Name(c) = &callee.kind {
+                    if c == "Some" {
+                        args.first().and_then(|a| match &a.kind {
+                            ExprKind::Name(n) => Some(n.clone()),
+                            ExprKind::Ref(inner) => expr_root_name(inner),
+                            _ => None,
+                        })
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        let Some(vn) = val_name else { return };
+        let Some(vi) = env.get(&vn) else { return };
+        if vi.depth > 0 && !vi.is_ref {
+            self.err(
+                pos,
+                "escapes-callee",
+                format!(
+                    "local '{}' escapes '{}' into caller-owned parameter '{}'",
+                    vn, self.fn_name, target_root
                 ),
             );
         }
@@ -606,6 +1219,14 @@ impl<'a> Cx<'a> {
         let Some(s) = self.structs.get(&struct_name) else { return false };
         let Some(f) = s.fields.iter().find(|f| &f.name == field_name) else { return false };
         type_has_ref_or_shared(&f.ty)
+    }
+
+    fn is_scalar_field_write(&self, target: &Expr, env: &Env) -> bool {
+        let ExprKind::Member(obj, field_name) = &target.kind else { return false };
+        let Some(struct_name) = self.infer_type(obj, env) else { return false };
+        let Some(s) = self.structs.get(&struct_name) else { return false };
+        let Some(f) = s.fields.iter().find(|f| &f.name == field_name) else { return false };
+        !f.ty.is_ref && !f.ty.shared && is_scalar_type(&f.ty.name)
     }
 
     fn struct_has_self_ref(&self, struct_name: &str) -> bool {
@@ -877,10 +1498,11 @@ impl<'a> Cx<'a> {
             self.eval_expr(arg, env);
         }
 
-        // check for moving a borrowed var or aliasing two ! args
+        // check for moving a borrowed var or aliasing two ! args (or ! with & / ~)
         if let ExprKind::Name(fn_name) = &callee.kind {
             if let Some(f) = self.fns.get(fn_name) {
                 let mut mut_args: Vec<(String, Option<String>)> = Vec::new();
+                let mut ref_args: Vec<(String, Option<String>)> = Vec::new();
                 for (i, arg) in args.iter().enumerate() {
                     if let Some(p) = f.params.get(i) {
                         if let ExprKind::Name(n) = &arg.kind {
@@ -895,16 +1517,16 @@ impl<'a> Cx<'a> {
                                 self.borrowed_roots.insert(n.clone());
                             }
                         }
-                        if p.mutates {
-                            if let Some((root, const_idx)) = mut_arg_key(arg) {
-                                let conflicts = mut_args.iter().any(|(prev_root, prev_idx)| {
-                                    prev_root == &root
-                                        && match (prev_idx, &const_idx) {
-                                            (Some(a), Some(b)) => a == b,
-                                            _ => true,
-                                        }
-                                });
-                                if conflicts {
+                        if let Some((root, const_idx)) = mut_arg_key(arg) {
+                            let same_place = |prev: &(String, Option<String>)| {
+                                prev.0 == root
+                                    && match (&prev.1, &const_idx) {
+                                        (Some(a), Some(b)) => a == b,
+                                        _ => true,
+                                    }
+                            };
+                            if p.mutates {
+                                if mut_args.iter().any(same_place) || ref_args.iter().any(same_place) {
                                     self.err(
                                         pos,
                                         "alias-conflict",
@@ -915,6 +1537,18 @@ impl<'a> Cx<'a> {
                                     );
                                 }
                                 mut_args.push((root, const_idx));
+                            } else if p.ty.is_ref || p.ty.shared {
+                                if mut_args.iter().any(same_place) {
+                                    self.err(
+                                        pos,
+                                        "alias-conflict",
+                                        format!(
+                                            "variable '{}' is passed as both mutable and by reference in the same call",
+                                            root
+                                        ),
+                                    );
+                                }
+                                ref_args.push((root, const_idx));
                             }
                         }
                     }
@@ -925,6 +1559,52 @@ impl<'a> Cx<'a> {
                     if let Some(r) = expr_root_name(first_arg) {
                         self.mark_mutated(&r, env);
                         self.removed_roots.insert(r);
+                    }
+                }
+            }
+            if let Some(store_pairs) = self.store_sums.get(fn_name) {
+                for &(src_i, dst_i) in store_pairs {
+                    if let (Some(src_arg), Some(dst_arg)) = (args.get(src_i), args.get(dst_i)) {
+                        let Some(dst_root) = expr_root_name(dst_arg) else { continue };
+                        let Some(dst_info) = env.get(&dst_root) else { continue };
+                        let Some(src_root) = expr_root_name(src_arg) else { continue };
+                        let Some(src_info) = env.get(&src_root) else { continue };
+                        if !src_info.is_ref {
+                            if src_info.depth > dst_info.depth {
+                                self.err(
+                                    pos,
+                                    "dangling-ref",
+                                    format!(
+                                        "'{}' does not live long enough to be stored into '{}'",
+                                        src_root, dst_root
+                                    ),
+                                );
+                            }
+                        } else {
+                            for o in &src_info.origins {
+                                if let Some(oi) = env.get(o) {
+                                    if !oi.is_ref && oi.depth > dst_info.depth {
+                                        self.err(
+                                            pos,
+                                            "dangling-ref",
+                                            format!(
+                                                "reference to '{}' does not live long enough to be stored into '{}'",
+                                                o, dst_root
+                                            ),
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(inv_indices) = self.inv_sums.get(fn_name) {
+                for &idx in inv_indices {
+                    if let Some(arg) = args.get(idx) {
+                        if let Some(r) = expr_root_name(arg) {
+                            self.mark_mutated(&r, env);
+                        }
                     }
                 }
             }
@@ -1004,6 +1684,18 @@ fn mut_arg_key(e: &Expr) -> Option<(String, Option<String>)> {
         }
         _ => expr_root_name(e).map(|r| (r, None)),
     }
+}
+
+fn is_scalar_type(name: &str) -> bool {
+    matches!(
+        name,
+        "bool" | "char" | "str"
+            | "float" | "f32" | "f64"
+            | "int8" | "int16" | "int32" | "int64" | "int128" | "isize"
+            | "i8" | "i16" | "i32" | "i64" | "i128"
+            | "uint8" | "uint16" | "uint32" | "uint64" | "uint128" | "usize"
+            | "u8" | "u16" | "u32" | "u64" | "u128"
+    )
 }
 
 fn type_refs_name(ty: &Type, target: &str) -> bool {

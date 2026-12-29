@@ -1,0 +1,32 @@
+// test: build a fresh pool, move it in
+// status: pending (needs: whole-place replacement, pool move (D3a))
+// expect: accept
+// trace: section 7b (C1 to C8)
+//
+// The links among fresh's items survive the move into list.nodes, and the old
+// pool is dropped at the assignment.
+
+struct Node { id: i64; prev: Option<~Node>; next: Option<~Node>; dead: bool; }
+struct List { nodes: Stable<Node>; }
+
+fn push_back(list: List!, v: i64) {
+    list.nodes.push(Node.new(v, None, None, false));
+}
+
+fn compact_two(list: List!) {
+    var fresh: Stable<Node> = Stable.new();
+    fresh.push(Node.new(list.nodes[0].id, None, None, false));
+    fresh.push(Node.new(list.nodes[2].id, None, None, false));
+    fresh[0].next = Some(fresh[1]);
+    fresh[1].prev = Some(fresh[0]);
+    list.nodes = fresh;
+}
+
+fn main() {
+    var list = List.new();
+    push_back(list, 1);
+    push_back(list, 2);
+    push_back(list, 3);
+    compact_two(list);
+    use(list.nodes[0].id);
+}

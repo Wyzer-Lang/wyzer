@@ -78,6 +78,8 @@ impl fmt::Display for Val {
 enum Flow {
     None,
     Return(Val),
+    Break,
+    Continue,
 }
 
 struct Interp<'a> {
@@ -183,6 +185,8 @@ impl<'a> Interp<'a> {
         for s in &b.stmts {
             match self.exec_stmt(s, env)? {
                 (Flow::Return(v), _) => return Ok((Flow::Return(v), Val::Unit)),
+                (Flow::Break, _) => return Ok((Flow::Break, Val::Unit)),
+                (Flow::Continue, _) => return Ok((Flow::Continue, Val::Unit)),
                 (Flow::None, v) => last = v,
             }
         }
@@ -210,6 +214,75 @@ impl<'a> Interp<'a> {
             Stmt::Tail(e) => {
                 let v = self.eval_expr(e, env)?;
                 Ok((Flow::None, v))
+            }
+            Stmt::Break { .. } => Ok((Flow::Break, Val::Unit)),
+            Stmt::Continue { .. } => Ok((Flow::Continue, Val::Unit)),
+            Stmt::If { cond, then_block, else_block, pos } => {
+                let cv = self.eval_expr(cond, env)?;
+                let Val::Bool(b) = cv else {
+                    return Err(rerr(*pos, "if condition must be a bool"));
+                };
+                if b {
+                    let mut inner = env.clone();
+                    let (flow, val) = self.exec_block(then_block, &mut inner)?;
+                    for (k, v) in inner {
+                        if env.contains_key(&k) {
+                            env.insert(k, v);
+                        }
+                    }
+                    Ok((flow, val))
+                } else if let Some(eb) = else_block {
+                    let mut inner = env.clone();
+                    let (flow, val) = self.exec_block(eb, &mut inner)?;
+                    for (k, v) in inner {
+                        if env.contains_key(&k) {
+                            env.insert(k, v);
+                        }
+                    }
+                    Ok((flow, val))
+                } else {
+                    Ok((Flow::None, Val::Unit))
+                }
+            }
+            Stmt::While { cond, body, pos } => {
+                loop {
+                    let cv = self.eval_expr(cond, env)?;
+                    let Val::Bool(b) = cv else {
+                        return Err(rerr(*pos, "while condition must be a bool"));
+                    };
+                    if !b {
+                        break;
+                    }
+                    let mut inner = env.clone();
+                    let (flow, _) = self.exec_block(body, &mut inner)?;
+                    for (k, v) in inner {
+                        if env.contains_key(&k) {
+                            env.insert(k, v);
+                        }
+                    }
+                    match flow {
+                        Flow::Return(v) => return Ok((Flow::Return(v), Val::Unit)),
+                        Flow::Break => break,
+                        Flow::Continue | Flow::None => {}
+                    }
+                }
+                Ok((Flow::None, Val::Unit))
+            }
+            Stmt::Match { scrutinee, arms, .. } => {
+                let sv = self.eval_expr(scrutinee, env)?;
+                for arm in arms {
+                    let mut inner = env.clone();
+                    if self.match_pattern(&arm.pat, &sv, &mut inner)? {
+                        let (flow, val) = self.exec_block(&arm.body, &mut inner)?;
+                        for (k, v) in inner {
+                            if env.contains_key(&k) {
+                                env.insert(k, v);
+                            }
+                        }
+                        return Ok((flow, val));
+                    }
+                }
+                Ok((Flow::None, Val::Unit))
             }
             Stmt::Block(b) => {
                 let mut inner = env.clone();
@@ -462,7 +535,7 @@ impl<'a> Interp<'a> {
                 let (flow, tail) = self.exec_block(&f.body, &mut fn_env)?;
                 return Ok(match flow {
                     Flow::Return(v) => v,
-                    Flow::None => tail,
+                    Flow::None | Flow::Break | Flow::Continue => tail,
                 });
             }
 
@@ -478,6 +551,47 @@ impl<'a> Interp<'a> {
         }
 
         Err(rerr(pos, "unknown function call"))
+    }
+
+    fn match_pattern(
+        &mut self,
+        pat: &Pattern,
+        val: &Val,
+        env: &mut BTreeMap<String, Val>,
+    ) -> R<bool> {
+        match pat {
+            Pattern::Wildcard => Ok(true),
+            Pattern::Ident(name) => {
+                env.insert(name.clone(), val.clone());
+                Ok(true)
+            }
+            Pattern::Variant(vname, bind) => match (vname.as_str(), val) {
+                ("Some", Val::Option(Some(inner))) => {
+                    if let Some(b) = bind {
+                        env.insert(b.clone(), (**inner).clone());
+                    }
+                    Ok(true)
+                }
+                ("None", Val::Option(None)) => Ok(true),
+                _ => Ok(false),
+            },
+            Pattern::Lit(expr) => {
+                let lv = self.eval_expr(expr, env)?;
+                Ok(vals_equal(val, &lv))
+            }
+        }
+    }
+}
+
+fn vals_equal(a: &Val, b: &Val) -> bool {
+    match (a, b) {
+        (Val::Int(x), Val::Int(y)) => x == y,
+        (Val::Float(x), Val::Float(y)) => x == y,
+        (Val::Bool(x), Val::Bool(y)) => x == y,
+        (Val::Char(x), Val::Char(y)) => x == y,
+        (Val::Str(x), Val::Str(y)) => x == y,
+        (Val::Unit, Val::Unit) => true,
+        _ => false,
     }
 }
 

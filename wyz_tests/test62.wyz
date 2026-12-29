@@ -1,0 +1,18 @@
+// test: storing an argument into a mutable parameter, same frame
+// status: settled
+// expect: accept
+// trace: section 8b case 8
+//
+// x and bag are in one frame, so x's owner contains the receiving place.
+
+struct Item { id: i64; }
+struct Bag { items: Vec<~Item>; }
+
+fn add(bag: Bag!, item: ~Item) { bag.items.push(item); }
+
+fn main() {
+    var x = Item.new(1);
+    var bag = Bag.new();
+    add(bag, x);
+    use(bag.items[0]);
+}

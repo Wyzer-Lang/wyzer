@@ -1,0 +1,20 @@
+// test: a scalar write does not invalidate references
+// status: settled
+// expect: accept
+// trace: section 8b case 10
+//
+// touch writes only a scalar field, so its summary invalidates nothing and r
+// survives the call.
+
+struct Item { id: i64; }
+struct List { items: Vec<Item>; counter: i64; }
+
+fn touch(list: List!) { list.counter = 5; }
+
+fn main() {
+    var list = List.new(0);
+    list.items.push(Item.new(1));
+    var r = &list.items[0];
+    touch(list);
+    use(r);
+}

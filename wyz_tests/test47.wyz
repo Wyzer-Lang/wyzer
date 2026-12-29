@@ -1,0 +1,21 @@
+// test: build a doubly linked cycle in a pool
+// expect: accept
+// trace: section 3, E1 to E3
+//
+// Nodes are built in place in the pool. Links are written through owner paths
+// with constant indices. prev and next are ~ because the nodes are siblings.
+
+struct Node { id: i64; prev: Option<~Node>; next: Option<~Node>; }
+struct List { nodes: Stable<Node>; }
+
+fn push_back(list: List!, v: i64) {
+    list.nodes.push(Node.new(v, None, None));
+}
+
+fn main() {
+    var list = List.new();
+    push_back(list, 1);
+    push_back(list, 2);
+    list.nodes[0].next = Some(list.nodes[1]);
+    list.nodes[1].prev = Some(list.nodes[0]);
+}

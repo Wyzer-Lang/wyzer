@@ -1,0 +1,20 @@
+// test: no exemption for ~ parameters
+// expect: reject
+// trace: section 8b case 12' (decision D5)
+//
+// connect(g.nodes[0], g.nodes[1]) is accepted with constants (test 14). With
+// variable indices it is rejected.
+
+struct Node { id: i64; edges: Vec<~Node>; }
+struct Graph { nodes: Stable<Node>; }
+
+fn connect(a: Node!, b: ~Node) { a.edges.push(b); }
+
+fn main() {
+    var g = Graph.new();
+    g.nodes.push(Node.new(1));
+    g.nodes.push(Node.new(2));
+    var i = 0;
+    var j = 1;
+    connect(g.nodes[i], g.nodes[j]);   // ERROR(alias-conflict)
+}

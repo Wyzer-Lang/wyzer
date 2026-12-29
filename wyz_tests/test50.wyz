@@ -1,0 +1,32 @@
+// test: a plain unlink cannot be proven safe
+// status: pending (needs: stored-reference tracking (D3.5))
+// expect: reject
+// trace: section 3 E5
+//
+// Removing a node invalidates every stored ~Node link in the pool. The checker
+// cannot tell that the patched links were the last ones, so any later use of a
+// link is stale.
+
+struct Node { id: i64; prev: Option<~Node>; next: Option<~Node>; }
+struct List { nodes: Stable<Node>; }
+
+fn push_back(list: List!, v: i64) {
+    list.nodes.push(Node.new(v, None, None));
+}
+
+fn unlink_first(list: List!) {
+    list.nodes[1].prev = None;
+    list.nodes.remove(0);
+    use(list.nodes[1].next);       // ERROR(stale-ref)
+}
+
+fn main() {
+    var list = List.new();
+    push_back(list, 1);
+    push_back(list, 2);
+    push_back(list, 3);
+    list.nodes[0].next = Some(list.nodes[1]);
+    list.nodes[1].next = Some(list.nodes[2]);
+    list.nodes[1].prev = Some(list.nodes[0]);
+    unlink_first(list);
+}

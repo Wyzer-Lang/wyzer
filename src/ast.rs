@@ -74,9 +74,12 @@ pub struct Field {
 
 #[derive(Debug, Clone)]
 pub struct FnDecl {
+    pub is_pub: bool,
     pub name: String,
     pub params: Vec<Param>,
     pub ret: Option<Type>,
+    pub from_clause: Option<Vec<String>>,
+    pub invalidates_clause: Option<Vec<String>>,
     pub body: Block,
     pub pos: Pos,
 }
@@ -106,9 +109,42 @@ pub struct Block {
 }
 
 #[derive(Debug, Clone)]
+pub enum Pattern {
+    Wildcard,
+    Ident(String),
+    Variant(String, Option<String>),
+    Lit(Expr),
+}
+
+#[derive(Debug, Clone)]
+pub struct MatchArm {
+    pub pat: Pattern,
+    pub body: Block,
+    pub pos: Pos,
+}
+
+#[derive(Debug, Clone)]
 pub enum Stmt {
     Var(VarDecl),
     Return { value: Option<Expr>, pos: Pos },
+    If {
+        cond: Expr,
+        then_block: Block,
+        else_block: Option<Block>,
+        pos: Pos,
+    },
+    While {
+        cond: Expr,
+        body: Block,
+        pos: Pos,
+    },
+    Match {
+        scrutinee: Expr,
+        arms: Vec<MatchArm>,
+        pos: Pos,
+    },
+    Break { pos: Pos },
+    Continue { pos: Pos },
     Expr(Expr),
     Tail(Expr),
     Block(Block),
@@ -225,7 +261,8 @@ fn dump_struct(s: &StructDecl, d: usize) {
 }
 
 fn dump_fn(f: &FnDecl, d: usize) {
-    out(d, format!("Fn  {}", f.name));
+    let vis = if f.is_pub { "PubFn" } else { "Fn" };
+    out(d, format!("{}  {}", vis, f.name));
     out(d + 1, "ParamList".to_string());
     for p in &f.params {
         let flag = if p.mutates { "  (!)" } else { "" };
@@ -255,6 +292,30 @@ fn dump_stmt(s: &Stmt, d: usize) {
                 dump_expr(v, d + 1);
             }
         }
+        Stmt::If { cond, then_block, else_block, .. } => {
+            out(d, "If".to_string());
+            dump_expr(cond, d + 1);
+            dump_block(then_block, d + 1);
+            if let Some(eb) = else_block {
+                out(d, "Else".to_string());
+                dump_block(eb, d + 1);
+            }
+        }
+        Stmt::While { cond, body, .. } => {
+            out(d, "While".to_string());
+            dump_expr(cond, d + 1);
+            dump_block(body, d + 1);
+        }
+        Stmt::Match { scrutinee, arms, .. } => {
+            out(d, "Match".to_string());
+            dump_expr(scrutinee, d + 1);
+            for arm in arms {
+                out(d + 1, "Arm".to_string());
+                dump_block(&arm.body, d + 2);
+            }
+        }
+        Stmt::Break { .. } => out(d, "Break".to_string()),
+        Stmt::Continue { .. } => out(d, "Continue".to_string()),
         Stmt::Expr(e) => {
             out(d, "ExprStmt".to_string());
             dump_expr(e, d + 1);

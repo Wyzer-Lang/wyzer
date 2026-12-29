@@ -92,10 +92,12 @@ impl<'a> Parser<'a> {
                 items.push(Item::Var(self.var_decl()?));
             } else if self.at(Tok::KwStruct) {
                 items.push(Item::Struct(self.struct_decl()?));
+            } else if self.accept(Tok::KwPub) {
+                items.push(Item::Fn(self.fn_decl_with_vis(true)?));
             } else if self.at(Tok::KwFn) {
-                items.push(Item::Fn(self.fn_decl()?));
+                items.push(Item::Fn(self.fn_decl_with_vis(false)?));
             } else {
-                return self.fail("expected 'use', 'var', 'const', 'struct', or 'fn'");
+                return self.fail("expected 'use', 'var', 'const', 'struct', 'pub', or 'fn'");
             }
         }
         Ok(Program { items })
@@ -181,10 +183,10 @@ impl<'a> Parser<'a> {
         Ok(StructDecl { name, fields, pos })
     }
 
-    // fn name(param: Type, param: Type!) -> Type { ... }
-    fn fn_decl(&mut self) -> R<FnDecl> {
+    // [pub] fn name(param: Type, param: Type!) -> Type [from a, b] { ... }
+    fn fn_decl_with_vis(&mut self, is_pub: bool) -> R<FnDecl> {
         let pos = self.here();
-        self.next(); // 'fn'
+        self.expect(Tok::KwFn, "'fn'")?;
         let name = self.expect(Tok::Ident, "a function name")?.text;
         self.expect(Tok::LParen, "'('")?;
         let mut params = Vec::new();
@@ -201,8 +203,39 @@ impl<'a> Parser<'a> {
         }
         self.expect(Tok::RParen, "')'")?;
         let ret = if self.accept(Tok::Arrow) { Some(self.ty()?) } else { None };
+        let from_clause = if self.at(Tok::Ident) && self.cur().text == "from" {
+            self.next();
+            let mut names = Vec::new();
+            loop {
+                names.push(self.expect(Tok::Ident, "a parameter name after 'from'")?.text);
+                if !self.accept(Tok::Comma) {
+                    break;
+                }
+            }
+            Some(names)
+        } else {
+            None
+        };
+        let invalidates_clause = if self.at(Tok::Ident) && self.cur().text == "invalidates" {
+            self.next();
+            if self.at(Tok::Ident) && self.cur().text == "none" {
+                self.next();
+                Some(Vec::new())
+            } else {
+                let mut names = Vec::new();
+                loop {
+                    names.push(self.expect(Tok::Ident, "a parameter name after 'invalidates'")?.text);
+                    if !self.accept(Tok::Comma) {
+                        break;
+                    }
+                }
+                Some(names)
+            }
+        } else {
+            None
+        };
         let body = self.block()?;
-        Ok(FnDecl { name, params, ret, body, pos })
+        Ok(FnDecl { is_pub, name, params, ret, from_clause, invalidates_clause, body, pos })
     }
 
     // [~ or &] Name [< Type, Type >]
@@ -255,6 +288,29 @@ impl<'a> Parser<'a> {
             }
             return Ok(Stmt::Return { value, pos });
         }
+        if self.at(Tok::KwIf) {
+            return self.if_stmt();
+        }
+        if self.at(Tok::KwWhile) {
+            return self.while_stmt();
+        }
+        if self.at(Tok::KwMatch) {
+            return self.match_stmt();
+        }
+        if self.at(Tok::KwBreak) {
+            self.next();
+            if !self.at(Tok::RBrace) {
+                self.expect(Tok::Semi, "';'")?;
+            }
+            return Ok(Stmt::Break { pos });
+        }
+        if self.at(Tok::KwContinue) {
+            self.next();
+            if !self.at(Tok::RBrace) {
+                self.expect(Tok::Semi, "';'")?;
+            }
+            return Ok(Stmt::Continue { pos });
+        }
         if self.at(Tok::LBrace) {
             return Ok(Stmt::Block(self.block()?));
         }
@@ -265,6 +321,94 @@ impl<'a> Parser<'a> {
             self.expect(Tok::Semi, "';'")?;
             Ok(Stmt::Expr(e))
         }
+    }
+
+    fn if_stmt(&mut self) -> R<Stmt> {
+        let pos = self.here();
+        self.next(); // 'if'
+        let cond = self.expr()?;
+        let then_block = self.block()?;
+        let else_block = if self.accept(Tok::KwElse) {
+            if self.at(Tok::KwIf) {
+                let epos = self.here();
+                let nested = self.if_stmt()?;
+                Some(Block { stmts: vec![nested], pos: epos })
+            } else {
+                Some(self.block()?)
+            }
+        } else {
+            None
+        };
+        Ok(Stmt::If { cond, then_block, else_block, pos })
+    }
+
+    fn while_stmt(&mut self) -> R<Stmt> {
+        let pos = self.here();
+        self.next(); // 'while'
+        let cond = self.expr()?;
+        let body = self.block()?;
+        Ok(Stmt::While { cond, body, pos })
+    }
+
+    fn match_stmt(&mut self) -> R<Stmt> {
+        let pos = self.here();
+        self.next(); // 'match'
+        let scrutinee = self.expr()?;
+        self.expect(Tok::LBrace, "'{'")?;
+        let mut arms = Vec::new();
+        while !self.at(Tok::RBrace) {
+            if self.at(Tok::End) {
+                return self.fail("expected '}'");
+            }
+            let apos = self.here();
+            let pat = self.pattern()?;
+            self.expect(Tok::FatArrow, "'=>'")?;
+            let body = if self.at(Tok::LBrace) {
+                let b = self.block()?;
+                self.accept(Tok::Comma);
+                b
+            } else {
+                let bpos = self.here();
+                let e = self.expr()?;
+                if !self.at(Tok::RBrace) {
+                    self.accept(Tok::Comma);
+                }
+                Block { stmts: vec![Stmt::Tail(e)], pos: bpos }
+            };
+            arms.push(MatchArm { pat, body, pos: apos });
+        }
+        self.expect(Tok::RBrace, "'}'")?;
+        Ok(Stmt::Match { scrutinee, arms, pos })
+    }
+
+    fn pattern(&mut self) -> R<Pattern> {
+        if self.at(Tok::Ident) {
+            let name = self.next().text;
+            if name == "_" {
+                return Ok(Pattern::Wildcard);
+            }
+            if self.accept(Tok::LParen) {
+                let bind = self.expect(Tok::Ident, "a binding name")?.text;
+                self.expect(Tok::RParen, "')'")?;
+                return Ok(Pattern::Variant(name, Some(bind)));
+            }
+            if name == "None" {
+                return Ok(Pattern::Variant(name, None));
+            }
+            return Ok(Pattern::Ident(name));
+        }
+        if self.at(Tok::Number)
+            || self.at(Tok::Float)
+            || self.at(Tok::Str)
+            || self.at(Tok::Char)
+            || self.at(Tok::KwTrue)
+            || self.at(Tok::KwFalse)
+            || self.at(Tok::Minus)
+        {
+            let e = self.unary()?;
+            return Ok(Pattern::Lit(e));
+        }
+        self.fail("expected a match pattern")
     }
 
     fn expr(&mut self) -> R<Expr> {

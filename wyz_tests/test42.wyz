@@ -1,0 +1,14 @@
+// test: distinct constant indices may be swapped
+// expect: accept
+// trace: section 8b case 12
+//
+// v[0] and v[1] are provably different elements.
+
+fn swap(a: i64!, b: i64!) { var t = a; a = b; b = t; }
+
+fn main() {
+    var v = Vec.new();
+    v.push(1);
+    v.push(2);
+    swap(v[0], v[1]);
+}
