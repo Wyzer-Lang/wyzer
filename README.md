@@ -1,5 +1,28 @@
-## The Wyzer Programming Language
+<table align="right">
+  <tr>
+    <td>
+      <img src="https://raw.githubusercontent.com/Wyzer-Lang/website/eea5a5512fa4b044fb049190307594c95952486b/icon.svg" alt="Wyzer Logo" width="140" />
+    </td>
+  </tr>
+</table>
+
+<div align="left"> 
+  
+  # Wyzer Programming Language
+
 Wyzer is a statically typed, compiled, resource-oriented programming language with integrated distributed safety via choreographic programming and SORM.
+
+![GitHub License](https://img.shields.io/github/license/wyzer-lang/wyzer)
+![GitHub Repo stars](https://img.shields.io/github/stars/wyzer-lang/wyzer)
+![GitHub forks](https://img.shields.io/github/forks/wyzer-lang/wyzer)
+![GitHub watchers](https://img.shields.io/github/watchers/wyzer-lang/wyzer)
+![GitHub Created At](https://img.shields.io/github/created-at/wyzer-lang/wyzer)
+
+</div>
+
+<br clear="right"/>
+
+
 
 ## SORM
 Static Ownership Resolution Model (SORM) is a memory model that is used in Wyzer to provide memory safety and distributed deadlock safety. Now what is SORM? SORM is a region-based memory management model. Under this every value basically is allocated inside a specific memory region owned by a single parent object, which allows the entire region to be freed in a single step when the owner is destroyed. By using automated static placement rules alongside minimal annotations for shared sibling values, SORM should gurantee memory safety at compile time while eliminating runtime overhead of a garbage collector or reference counting.
