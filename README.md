@@ -31,7 +31,7 @@ Instead of manually and painfully hand coding separate `send` and `receive` loop
 - safe metaprogramming
 
 ### Contributing
-Look into [CONTRIBUTING.md](https://github.com/Wyzer-Lang/wyzer/blob/rewrite-unstable/CONTRIBUTING.md)
+Look into [CONTRIBUTING.md](https://github.com/Wyzer-Lang/wyzer/blob/master/CONTRIBUTING.md)
 
 
 
