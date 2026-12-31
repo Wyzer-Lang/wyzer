@@ -30,9 +30,11 @@ Instead of manually and painfully hand coding separate `send` and `receive` loop
 - low runtime cost
 - safe metaprogramming
 
-## TODOS
-Look into [TODO.MD](https://github.com/Wyzer-Lang/wyzer/edit/rewrite-unstable/TODO.md)
+### Contributing
+Look into [CONTRIBUTING.md](https://github.com/Wyzer-Lang/wyzer/blob/rewrite-unstable/CONTRIBUTING.md)
 
 
-Community: Join our Discord server: https://discord.gg/RhpPhkTrVu
+
+### Community: 
+Join our Discord server: https://discord.gg/RhpPhkTrVu :D
 
